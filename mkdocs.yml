@@ -1,0 +1,31 @@
+site_name: kixit
+site_description: Set up a project once, then keep it set up.
+site_url: https://mde-pach.github.io/kixit/
+repo_url: https://github.com/mde-pach/kixit
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+  features: [navigation.sections, content.code.copy]
+markdown_extensions:
+  - admonition
+  - def_list
+  - pymdownx.superfences
+  - tables
+nav:
+  - Home: index.md
+  - Tutorial: tutorial.md
+  - How-to guides:
+      - Update a project: how-to/update.md
+      - Publish the first release: how-to/first-release.md
+      - Tests that need services: how-to/test-services.md
+      - Add a section to the report: how-to/report-section.md
+  - Recipes:
+      - python-lib: recipes/python-lib.md
+  - Explanation:
+      - How kixit works: explanation/how-kixit-works.md
