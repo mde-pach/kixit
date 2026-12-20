@@ -86,11 +86,15 @@ class GitHubApi:
 
     def _environment(self, o: str, r: str) -> str:
         try:
-            self.gh.rest.repos.get_environment(o, r, "pypi")
+            env = self.gh.rest.repos.get_environment(o, r, "pypi").parsed_data
         except RequestFailed as error:
             if _missing(error):
                 return "missing"
             raise
+        # no custom policy (any branch or tag may deploy): GitHub has no policy list to give (404)
+        policy = env.deployment_branch_policy
+        if not policy or not policy.custom_branch_policies:
+            return "any ref"
         policies = self.gh.rest.repos.list_deployment_branch_policies(o, r, "pypi").parsed_data
         tags = [p for p in policies.branch_policies if p.type == "tag" and p.name == "v*"]
         return "v* tags only" if tags else "any ref"
