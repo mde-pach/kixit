@@ -1,6 +1,6 @@
 [project]
 name = "kixit"
-version = "0.2.0"
+version = "0.2.1"
 description = "Set up a project once, then keep it set up."
 readme = "README.md"
 license = "MIT"
