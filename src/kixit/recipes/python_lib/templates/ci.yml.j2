@@ -33,12 +33,11 @@ jobs:
     uses: [[ central ]]/.github/workflows/python-build.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
-  gate:
-    if: always()
+  # the check to require on the default branch: it fails when any job above failed
+  report:
+    if: ${{ !cancelled() }}
     needs: [checks, build]
-    runs-on: ubuntu-latest
-    permissions: {}
-    steps:
-      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
-        with:
-          jobs: ${{ toJSON(needs) }}
+    uses: [[ central ]]/.github/workflows/python-report.yml@[[ pin ]] # v[[ version ]]
+    # pull-requests: write is for the report's comment on the PR
+    permissions: {contents: read, actions: read, pull-requests: write}
+

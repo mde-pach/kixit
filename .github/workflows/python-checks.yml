@@ -88,6 +88,16 @@ jobs:
       - name: ty
         if: ${{ !cancelled() }}
         run: uv run --with ty ty check --output-format=github
+      - name: Keep the results for the report
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          uv run --with ruff ruff check --exit-zero --output-format=json -o "$RUNNER_TEMP/report/ruff.json" .
+          uv run --with ruff ruff format --check --output-format=json . > "$RUNNER_TEMP/report/format.json" || true
+          uv run --with ty ty check --exit-zero --output-format=gitlab > "$RUNNER_TEMP/report/ty.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: {name: report-lint, path: '${{ runner.temp }}/report', if-no-files-found: ignore}
 
   tests:
     needs: plan
@@ -136,4 +146,21 @@ jobs:
           SETUP: ${{ inputs.setup }}
         run: bash -c "$SETUP"
       - name: pytest
-        run: uv run --with pytest-github-actions-annotate-failures pytest
+        env:
+          # coverage is measured on one cell: the newest Python on Linux
+          COVER: ${{ matrix.os == 'linux' && matrix.python == needs.plan.outputs.newest }}
+          REPORT: ${{ runner.temp }}/report
+        run: |
+          with=(--with pytest-github-actions-annotate-failures)
+          args=(--junitxml="$REPORT/junit.xml")
+          if [ "$COVER" = true ]; then
+            with+=(--with pytest-cov)
+            args+=(--cov --cov-report=json:"$REPORT/coverage.json")
+          fi
+          uv run "${with[@]}" pytest "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: report-tests-${{ matrix.python }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/report
+          if-no-files-found: ignore

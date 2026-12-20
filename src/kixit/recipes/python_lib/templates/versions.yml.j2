@@ -29,7 +29,7 @@ jobs:
     needs: [scan, test]
     runs-on: ubuntu-latest
     # actions: write lets this job approve the CI run of the PR it opens: GitHub holds runs
-    # triggered by GITHUB_TOKEN for approval, and the PR needs gate to pass.
+    # triggered by GITHUB_TOKEN for approval, and the PR needs the report job to pass.
     permissions: {contents: write, pull-requests: write, actions: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

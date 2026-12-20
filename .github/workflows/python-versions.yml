@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@db107860cb0e32706c61bed4957279d6c3d944a1 # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@2899297b07dcab5e2758f5f5af94230701a27224 # v0.1.0
     permissions: {contents: read}
 
   test:
@@ -29,7 +29,7 @@ jobs:
     needs: [scan, test]
     runs-on: ubuntu-latest
     # actions: write lets this job approve the CI run of the PR it opens: GitHub holds runs
-    # triggered by GITHUB_TOKEN for approval, and the PR needs gate to pass.
+    # triggered by GITHUB_TOKEN for approval, and the PR needs the report job to pass.
     permissions: {contents: write, pull-requests: write, actions: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -15,6 +15,8 @@ from kixit.core.ports import Repository
 ACTIONS_APP_ID = 15368  # the GitHub Actions app: the required check must come from it
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 RULESET = "kixit"
+# the report job fails when any other job failed: the one check to require
+REQUIRED_CHECK = "report / report"
 
 
 class GitHubError(RuntimeError):
@@ -69,8 +71,8 @@ class GitHubApi:
             match key:
                 case "environment-pypi":
                     return self._environment(o, r)
-                case "ruleset-gate":
-                    return "require gate on the default branch" if self._ruleset_id(o, r) else "missing"
+                case "ruleset-required":
+                    return self._ruleset(o, r)
                 case "actions-open-prs":
                     perms = self.gh.rest.actions.get_github_actions_default_workflow_permissions_repository(
                         o, r
@@ -97,6 +99,18 @@ class GitHubApi:
         rulesets = self.gh.rest.repos.get_repo_rulesets(o, r).parsed_data
         return next((s.id for s in rulesets if s.name == RULESET), None)
 
+    def _ruleset(self, o: str, r: str) -> str:
+        found = self._ruleset_id(o, r)
+        if found is None:
+            return "missing"
+        checks = [
+            check.context
+            for rule in self.gh.rest.repos.get_repo_ruleset(o, r, found).parsed_data.rules or []
+            if rule.type == "required_status_checks"
+            for check in getattr(rule.parameters, "required_status_checks", [])
+        ]
+        return f"require {', '.join(checks)} on the default branch" if checks else "requires no check"
+
     def _pages(self, o: str, r: str) -> str:
         try:
             source = self.gh.rest.repos.get_pages(o, r).parsed_data.source
@@ -114,7 +128,7 @@ class GitHubApi:
             match key:
                 case "environment-pypi":
                     self._apply_environment(o, r)
-                case "ruleset-gate":
+                case "ruleset-required":
                     self._apply_ruleset(o, r)
                 case "actions-open-prs":
                     current = self.gh.rest.actions.get_github_actions_default_workflow_permissions_repository(
@@ -149,7 +163,7 @@ class GitHubApi:
             "parameters": {
                 "strict_required_status_checks_policy": False,
                 "do_not_enforce_on_create": True,
-                "required_status_checks": [{"context": "gate", "integration_id": ACTIONS_APP_ID}],
+                "required_status_checks": [{"context": REQUIRED_CHECK, "integration_id": ACTIONS_APP_ID}],
             },
         }
         conditions: RepositoryRulesetConditionsType = {
