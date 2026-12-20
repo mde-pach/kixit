@@ -327,6 +327,10 @@ def code(text: str) -> str:
     return f"`` {text} ``" if "`" in text else f"`{text}`"
 
 
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
 def chip(level: Level, text: str) -> str:
     return f"<kbd>{DOT[level]} {text}</kbd>"
 
@@ -450,9 +454,9 @@ def lint_card(r: Report) -> str:
             f"{code(x.code)} \u00d7{x.count}" for x in r.rules if x.tool == tool and tool != "ruff format"
         )
         what = (
-            f"{count} files to reformat"
+            plural(count, "file") + " to reformat"
             if tool == "ruff format"
-            else f"{count} issues" + (f": {codes}" if codes else "")
+            else plural(count, "issue") + (f": {codes}" if codes else "")
         )
         bullets.append(f"- **{tool}** {what if count else 'clean'}")
     table = "| Rule | Count | First at |\n|---|--:|---|\n" + "\n".join(
@@ -465,9 +469,9 @@ def lint_card(r: Report) -> str:
         else ""
     )
     title = (
-        f"#### [Lint]({r.lint_url}) · {r.lint} issues{new}"
+        f"#### [Lint]({r.lint_url}) · {plural(r.lint, 'issue')}{new}"
         if r.lint_url
-        else f"#### Lint · {r.lint} issues{new}"
+        else f"#### Lint · {plural(r.lint, 'issue')}{new}"
     )
     return quote(
         f"[!CAUTION]\n{title}\n"
@@ -505,7 +509,7 @@ def tests_card(r: Report) -> str:
         failure_row(r, f) for f in t.failures[:ROWS]
     )
     details = (
-        "\n\n" + dropdown(f"{len(t.failures)} failing tests", table + more(len(t.failures)))
+        "\n\n" + dropdown(plural(len(t.failures), "failing test"), table + more(len(t.failures)))
         if t.failures
         else ""
     )
