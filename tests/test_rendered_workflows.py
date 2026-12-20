@@ -108,3 +108,12 @@ def test_callers_grant_what_the_called_workflows_ask() -> None:
                     if granted.get(scope, 0) < level:
                         short.append(f"{path} {name} -> {inner_name}: {scope}")
     assert short == []
+
+
+def test_the_tests_job_keeps_uv_settings_to_its_own_uv() -> None:
+    # tests that run uv themselves (a README walkthrough, an installer test) must see a user's environment
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    steps = checks["jobs"]["tests"]["steps"]
+    assert not [s for s in steps if "GITHUB_ENV" in s.get("run", "") and "UV_" in s.get("run", "")]
+    pytest_step = next(s for s in steps if s.get("name") == "pytest")
+    assert 'with=(--locked "${with[@]}")' in pytest_step["run"]
