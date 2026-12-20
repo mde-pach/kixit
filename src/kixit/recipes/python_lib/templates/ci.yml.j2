@@ -38,5 +38,6 @@ jobs:
     if: ${{ !cancelled() }}
     needs: [checks, build]
     uses: [[ central ]]/.github/workflows/python-report.yml@[[ pin ]] # v[[ version ]]
-    permissions: {contents: read, actions: read}
+    # pull-requests: write is for the report's comment on the PR
+    permissions: {contents: read, actions: read, pull-requests: write}
 

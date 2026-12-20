@@ -36,7 +36,9 @@ locally without starting anything.
 
 ## The report
 
-Each CI run ends with one summary on the run's page: a verdict, coloured chips for tests,
+Each CI run ends with one report, on the run's page and, for a pull request, as a comment the
+CI edits on every run (PRs from forks and Dependabot get a read-only token: there, the report
+is on the run's page only). It holds a verdict, coloured chips for tests,
 coverage, lint and duration (each compared with the last green run on the base branch), one line
 of OS chips per Python version, and a card for each problem. A card's dropdown holds the detail:
 failing tests with what was expected and what came instead, lint issues by rule, and new lines
