@@ -127,12 +127,12 @@ def read_jobs(directory: Path) -> list[dict[str, Any]]:
     path = directory / "jobs.jsonl"
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def relative(path: str) -> str:
     workspace = os.environ.get("GITHUB_WORKSPACE", os.getcwd())
-    return os.path.relpath(path, workspace) if os.path.isabs(path) else path
+    return (os.path.relpath(path, workspace) if os.path.isabs(path) else path).replace("\\", "/")
 
 
 def read_rules(lint: Path) -> list[Rule]:
@@ -144,7 +144,7 @@ def read_rules(lint: Path) -> list[Rule]:
 
     for name in ("ruff.json", "format.json"):
         if (lint / name).exists():
-            for d in json.loads((lint / name).read_text() or "[]"):
+            for d in json.loads((lint / name).read_text(encoding="utf-8") or "[]"):
                 code = d.get("code") or "syntax-error"
                 url = d.get("url") or "https://docs.astral.sh/ruff/formatter/"
                 add(
@@ -155,7 +155,7 @@ def read_rules(lint: Path) -> list[Rule]:
                     d["location"]["row"],
                 )
     if (lint / "ty.json").exists():
-        for d in json.loads((lint / "ty.json").read_text() or "[]"):
+        for d in json.loads((lint / "ty.json").read_text(encoding="utf-8") or "[]"):
             code = d["check_name"]
             url = f"https://docs.astral.sh/ty/reference/rules/#{code}"
             add("ty", code, url, d["location"]["path"], d["location"]["positions"]["begin"]["line"])
@@ -239,10 +239,15 @@ def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
     found = sorted(data.glob("report-tests-*/coverage.json"))
     if not found:
         return None
-    report = json.loads(found[0].read_text())
+    report = json.loads(found[0].read_text(encoding="utf-8"))
     limit = None
     if pyproject.exists():
-        settings = tomllib.loads(pyproject.read_text()).get("tool", {}).get("coverage", {}).get("report", {})
+        settings = (
+            tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            .get("tool", {})
+            .get("coverage", {})
+            .get("report", {})
+        )
         limit = settings.get("fail_under")
     new = covered = 0
     uncovered: list[tuple[str, int, int]] = []
@@ -259,7 +264,11 @@ def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
 def read(directory: Path) -> Report:
     env = os.environ
     repo = f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/{env.get('GITHUB_REPOSITORY', '')}"
-    run = json.loads((directory / "run.json").read_text()) if (directory / "run.json").exists() else {}
+    run = (
+        json.loads((directory / "run.json").read_text(encoding="utf-8"))
+        if (directory / "run.json").exists()
+        else {}
+    )
     cells: dict[tuple[str, str], Cell] = {}
     lint_url = build_url = ""
     build_ok: bool | None = None
@@ -278,7 +287,11 @@ def read(directory: Path) -> Report:
             failed.append((name, url))
     data = directory / "data"
     tests = read_tests(data, cells)
-    diff = (directory / "changes.diff").read_text() if (directory / "changes.diff").exists() else ""
+    diff = (
+        (directory / "changes.diff").read_text(encoding="utf-8")
+        if (directory / "changes.diff").exists()
+        else ""
+    )
     base_file = directory / "base" / "summary.json"
     started = run.get("run_started_at")
     seconds = int((datetime.now(UTC) - datetime.fromisoformat(started)).total_seconds()) if started else 0
@@ -300,8 +313,8 @@ def read(directory: Path) -> Report:
         build_url=build_url,
         dist=sorted((p.name, p.stat().st_size) for p in (directory / "dist").glob("*") if p.is_file()),
         failed_jobs=failed,
-        sections=[p.read_text().strip() for p in sorted(data.glob("report-section-*/*.md"))],
-        base=json.loads(base_file.read_text()) if base_file.exists() else None,
+        sections=[p.read_text(encoding="utf-8").strip() for p in sorted(data.glob("report-section-*/*.md"))],
+        base=json.loads(base_file.read_text(encoding="utf-8")) if base_file.exists() else None,
         seconds=seconds,
     )
 

@@ -52,14 +52,14 @@ def test_ok():
 def junit(tmp: Path, suite: str) -> str:
     """Real pytest JUnit XML for `suite`, run from a project root like CI does."""
     (tmp / "tests").mkdir(parents=True, exist_ok=True)
-    (tmp / "tests/test_io.py").write_text(suite)
+    (tmp / "tests/test_io.py").write_text(suite, encoding="utf-8")
     subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml=j.xml", "tests"],
         cwd=tmp,
         capture_output=True,
         check=False,
     )
-    return (tmp / "j.xml").read_text()
+    return (tmp / "j.xml").read_text(encoding="utf-8")
 
 
 def job(python: str, system: str, ok: bool) -> dict[str, str | None]:
@@ -84,7 +84,7 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
     run.mkdir()
     (run / "jobs.jsonl").write_text("\n".join(json.dumps(j) for j in jobs))
     (run / "run.json").write_text(
-        json.dumps({"name": "ci", "run_number": 42, "html_url": f"{REPO}/actions/runs/7"})
+        json.dumps({"name": "ci", "run_number": 42, "html_url": f"{REPO}/actions/runs/7"}), encoding="utf-8"
     )
     sources = tmp_path / "suites"
     red_xml = junit(sources / "red", FAILING_SUITE)
@@ -93,7 +93,7 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
         for os_ in ("linux", "macos", "windows"):
             cell = data / f"report-tests-{py}-{os_}"
             cell.mkdir(parents=True)
-            (cell / "junit.xml").write_text(red_xml if (py, os_) in red else green_xml)
+            (cell / "junit.xml").write_text(red_xml if (py, os_) in red else green_xml, encoding="utf-8")
     (data / "report-tests-3.14-linux/coverage.json").write_text(
         json.dumps(
             {
@@ -105,7 +105,8 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
                     }
                 },
             }
-        )
+        ),
+        encoding="utf-8",
     )
     lint = data / "report-lint"
     lint.mkdir()
@@ -117,23 +118,27 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
             "url": "https://docs.astral.sh/ruff/rules/line-too-long",
         }
     ] * (9 if failing else 0)
-    (lint / "ruff.json").write_text(json.dumps(ruff))
-    (lint / "format.json").write_text("[]")
-    (lint / "ty.json").write_text("[]")
+    (lint / "ruff.json").write_text(json.dumps(ruff), encoding="utf-8")
+    (lint / "format.json").write_text("[]", encoding="utf-8")
+    (lint / "ty.json").write_text("[]", encoding="utf-8")
     (run / "changes.diff").write_text(
         "diff --git a/src/svclib/io.py b/src/svclib/io.py\n--- a/src/svclib/io.py\n+++ b/src/svclib/io.py\n"
-        "@@ -40,0 +41,11 @@ def read():\n"
+        "@@ -40,0 +41,11 @@ def read():\n",
+        encoding="utf-8",
     )
     if base:
         (run / "base").mkdir()
         (run / "base/summary.json").write_text(
-            json.dumps({"sha": "3f2a1bc9" * 5, "tests": 2, "coverage": 91.6, "lint": 0, "seconds": 0})
+            json.dumps({"sha": "3f2a1bc9" * 5, "tests": 2, "coverage": 91.6, "lint": 0, "seconds": 0}),
+            encoding="utf-8",
         )
     (run / "dist").mkdir()
     (run / "dist/svclib-1.4.0-py3-none-any.whl").write_bytes(b"x" * 31_000)
     (data / "report-section-bench").mkdir()
-    (data / "report-section-bench/bench.md").write_text("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
-    (tmp_path / "pyproject.toml").write_text("[tool.coverage.report]\nfail_under = 85\n")
+    (data / "report-section-bench/bench.md").write_text(
+        "> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms", encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text("[tool.coverage.report]\nfail_under = 85\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/svclib")
@@ -223,10 +228,10 @@ def test_without_a_base_run_nothing_is_compared(tmp_path: Path, monkeypatch: Mon
 def test_the_summary_saved_for_the_next_run(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     run = given_run(tmp_path, monkeypatch, failing=True)
     monkeypatch.setenv("REPORT_DIR", str(run))
-    monkeypatch.setattr(sys, "stdout", open(tmp_path / "out.md", "w"))  # noqa: SIM115
+    monkeypatch.setattr(sys, "stdout", open(tmp_path / "out.md", "w", encoding="utf-8"))  # noqa: SIM115
     report.main()
     sys.stdout.close()
-    saved = json.loads((run / "summary.json").read_text())
+    saved = json.loads((run / "summary.json").read_text(encoding="utf-8"))
     assert saved == {"sha": "ae51d82" + "0" * 33, "tests": 3, "coverage": 91.2, "lint": 9, "seconds": 0}
 
 
@@ -251,7 +256,8 @@ def test_junit_from_windows_runners_has_forward_slash_paths(tmp_path: Path) -> N
         textwrap.dedent("""\
         <testsuites><testsuite><testcase classname="tests.test_io" name="test_a">
         <failure message="assert 1 == 2">tests\\test_io.py:7: AssertionError</failure>
-        </testcase></testsuite></testsuites>""")
+        </testcase></testsuite></testsuites>"""),
+        encoding="utf-8",
     )
     tests = report.read_tests(tmp_path, {})
     assert (tests.failures[0].path, tests.failures[0].line) == ("tests/test_io.py", 7)
