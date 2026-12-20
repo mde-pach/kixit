@@ -76,9 +76,15 @@ class Recipe(Protocol):
         ...
 
     def render(
-        self, inspection: Inspection, answers: Answers, pin: str, version: str, branch: str
+        self,
+        inspection: Inspection,
+        answers: Answers,
+        pin: str,
+        version: str,
+        branch: str,
+        slug: str | None,
     ) -> dict[str, str | None]:
-        """Path → full text of each owned file (None: the file must not exist)."""
+        """Path → full text of each owned file (None: the file must not exist). slug: owner/name on GitHub."""
         ...
 
     def settings(self, inspection: Inspection) -> list[WantedSetting]: ...

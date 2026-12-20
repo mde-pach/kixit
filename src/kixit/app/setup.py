@@ -36,7 +36,8 @@ def plan(recipe: Recipe, ctx: Context, inspection: Inspection, customise: bool) 
     answers = recipe.ask(inspection, previous or Answers(), ctx.prompter, customise or first_run)
     pin = ctx.pins.commit_for(ctx.version)
     branch = ctx.repo.default_branch if ctx.repo else "main"
-    rendered = recipe.render(inspection, answers, pin, ctx.version, branch)
+    slug = ctx.repo.slug if ctx.repo else None
+    rendered = recipe.render(inspection, answers, pin, ctx.version, branch, slug)
 
     removing = set(answers.choices.get("remove", ()))
     changes: list[FileChange] = []

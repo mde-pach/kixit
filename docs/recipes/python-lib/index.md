@@ -56,6 +56,7 @@ Services start on Linux runners only: see [tests that need services](test-servic
 | `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch, `/pr-preview/pr-N/` per pull request. |
 | `.github/workflows/python-versions.yml` | Weekly: tests the newest CPython and, if green, opens a pull request adding its classifier. |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. |
+| `README.md` | Badges under the title: CI, the Python versions and systems from the classifiers, the license. Each run rewrites them, so they follow the classifiers; your other badges and text are left alone. |
 
 Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to a commit.
 
