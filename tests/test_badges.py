@@ -81,3 +81,9 @@ def test_no_readme_no_badges() -> None:
     files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
     run(files, *DEFAULTS)
     assert files.read("README.md") is None
+
+
+def test_a_hand_written_license_shield_is_replaced_not_doubled() -> None:
+    files = project("# demo\n\n![License](https://img.shields.io/badge/license-MIT-blue)\n\nA demo.\n")
+    run(files, *DEFAULTS)
+    assert files.read("README.md") == f"# demo\n\n{CI}\n{PYTHON}\n{OS}\n{LICENSE}\n\nA demo.\n"
