@@ -1,5 +1,6 @@
 # Central report: gathers what the checks and build jobs left (report-* artifacts, dist) and
 # writes one summary for the run, compared with the last green run on the base branch.
+# It fails when anything else failed, so it's the one check to require on the default branch.
 # Projects add their own sections by uploading an artifact named report-section-<name>
 # holding Markdown files.
 name: python-report
@@ -62,3 +63,8 @@ jobs:
         run: python3 .kixit/.github/actions/report/report.py >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: report-summary, path: .report/summary.json}
+      # this job is the check to require on the default branch: it fails when anything else failed
+      - name: Verdict
+        run: |
+          cat .report/verdict.txt
+          if [ ! -f .report/passed ]; then echo "::error::$(cat .report/verdict.txt)"; exit 1; fi

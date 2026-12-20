@@ -79,7 +79,7 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
     jobs += [
         {"name": "checks / lint", "conclusion": ("failure" if failing else "success"), "html_url": "lint"},
         {"name": "build / build", "conclusion": "success", "html_url": f"{REPO}/build"},
-        {"name": "gate", "conclusion": None, "html_url": f"{REPO}/gate"},
+        {"name": "report / report", "conclusion": None, "html_url": f"{REPO}/report"},
     ]
     run.mkdir()
     (run / "jobs.jsonl").write_text("\n".join(json.dumps(j) for j in jobs))
@@ -269,3 +269,18 @@ def test_python_rows_break_once_so_they_sit_close(tmp_path: Path, monkeypatch: M
     # `<br>` plus the newline renders as two breaks on GitHub; a trailing backslash is one
     assert [r.endswith("\\") for r in rows] == [True, False]
     assert "<br>" not in "".join(rows)
+
+
+@pytest.mark.parametrize(
+    ("failing", "passed", "verdict"), [(True, False, "Not ready to merge"), (False, True, "Ready")]
+)
+def test_the_verdict_step_fails_the_job_when_the_run_failed(
+    tmp_path: Path, monkeypatch: MonkeyPatch, failing: bool, passed: bool, verdict: str
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=failing)
+    monkeypatch.setenv("REPORT_DIR", str(run))
+    with open(tmp_path / "out.md", "w", encoding="utf-8") as out:
+        monkeypatch.setattr(sys, "stdout", out)
+        report.main()
+    assert (run / "passed").exists() is passed
+    assert (run / "verdict.txt").read_text(encoding="utf-8").startswith(verdict)

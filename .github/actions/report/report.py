@@ -283,7 +283,7 @@ def read(directory: Path) -> Report:
                 failed.append(("lint", url))
         elif name.endswith("/ build") or name == "build":
             build_url, build_ok = url, ok
-        elif not ok and job.get("conclusion") and not name.endswith("report") and name != "gate":
+        elif not ok and job.get("conclusion") and not name.endswith("report"):
             failed.append((name, url))
     data = directory / "data"
     tests = read_tests(data, cells)
@@ -587,6 +587,13 @@ def main() -> None:
     directory = Path(os.environ.get("REPORT_DIR", ".report"))
     report = read(directory)
     (directory / "summary.json").write_text(json.dumps(report.summary()))
+    # read by the Verdict step, which fails the job: this job is the one check to require
+    (directory / "verdict.txt").write_text(
+        verdict(report).removeprefix("✅ ").removeprefix("❌ "), encoding="utf-8"
+    )
+    (directory / "passed").unlink(missing_ok=True)
+    if verdict(report).startswith("✅"):
+        (directory / "passed").touch()
     sys.stdout.write(render(report))
 
 

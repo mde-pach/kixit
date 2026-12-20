@@ -170,7 +170,7 @@ def test_hand_edits_outside_the_answers_block_are_replaced() -> None:
     files = MemoryFiles({"pyproject.toml": INDEPENDENT})
     run(files, *DEFAULTS)
     original = files.files[CI]
-    files.files[CI] = original.replace("runs-on: ubuntu-latest", "runs-on: self-hosted")
+    files.files[CI] = original.replace("needs: [checks, build]", "needs: [checks]")
     assert kinds(run(files)) == {CI: Kind.UPDATE}
     assert files.files[CI] == original
 
@@ -246,7 +246,7 @@ def test_blocked_projects(files: dict[str, str], label: str) -> None:
 def test_settings_only_lists_what_differs() -> None:
     github = FakeGitHub({"environment-pypi": "v* tags only", "actions-open-prs": "off"})
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, github=github)
-    assert [s.key for s in planned.plan.setting_changes] == ["ruleset-gate", "actions-open-prs"]
+    assert [s.key for s in planned.plan.setting_changes] == ["ruleset-required", "actions-open-prs"]
 
 
 def test_pages_setting_only_with_docs() -> None:
@@ -256,12 +256,12 @@ def test_pages_setting_only_with_docs() -> None:
 
 
 def test_one_failing_setting_does_not_stop_the_others() -> None:
-    github = FakeGitHub({}, failing=frozenset({"ruleset-gate"}))
+    github = FakeGitHub({}, failing=frozenset({"ruleset-required"}))
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, github=github)
     results = setup.apply_settings(planned.plan, github, REPO)
     assert [(s.key, e is not None) for s, e in results] == [
         ("environment-pypi", False),
-        ("ruleset-gate", True),
+        ("ruleset-required", True),
         ("actions-open-prs", False),
     ]
     assert github.applied == ["environment-pypi", "actions-open-prs"]

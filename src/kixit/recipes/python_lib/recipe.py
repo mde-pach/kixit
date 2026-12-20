@@ -252,7 +252,9 @@ class PythonLib:
     def settings(self, inspection: Inspection) -> list[WantedSetting]:
         wanted = [
             WantedSetting("environment-pypi", "environment pypi", "v* tags only"),
-            WantedSetting("ruleset-gate", "ruleset kixit", "require gate on the default branch"),
+            WantedSetting(
+                "ruleset-required", "ruleset kixit", "require report / report on the default branch"
+            ),
             WantedSetting("actions-open-prs", "Actions may open PRs", "on"),
         ]
         if inspection.facts.get("docs"):
