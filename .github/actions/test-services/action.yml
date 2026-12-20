@@ -1,0 +1,24 @@
+name: Test services
+description: Starts the compose file and the declared containers the tests need, and waits until they are healthy.
+inputs:
+  compose-file:
+    description: compose file to start ('' for none)
+    default: ""
+  services:
+    description: 'JSON {name: {image, ports, env, options}} of containers to start ("" for none)'
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Start the compose file
+      if: inputs.compose-file != ''
+      shell: bash
+      env:
+        COMPOSE_FILE: ${{ inputs.compose-file }}
+      run: docker compose -f "$COMPOSE_FILE" up -d --wait
+    - name: Start the declared containers
+      if: inputs.services != ''
+      shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
+      run: uv run --no-project python "$GITHUB_ACTION_PATH/start_services.py"

@@ -1,0 +1,139 @@
+# Central checks for a pure-Python library: lint, types, and tests on every Python × OS
+# the project's classifiers claim. Called from the library's ci.yml, pinned to a commit.
+name: python-checks
+on:
+  workflow_call:
+    inputs:
+      pythons:
+        description: JSON list of Python versions to test instead of the classifiers' ones
+        type: string
+        default: ""
+      compose-file:
+        description: compose file started before the tests
+        type: string
+        default: ""
+      docker:
+        description: the tests start containers themselves (Testcontainers); Linux runners have Docker already
+        type: boolean
+        default: false
+      services:
+        description: 'JSON {name: {image, ports, env, options}} of containers started before the tests'
+        type: string
+        default: ""
+      setup:
+        description: command run before the tests
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      newest: ${{ steps.plan.outputs.newest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: pyproject.toml, sparse-checkout-cone-mode: false}
+      - id: plan
+        env:
+          PYTHONS: ${{ inputs.pythons }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, tomllib
+          classifiers = tomllib.load(open("pyproject.toml", "rb"))["project"].get("classifiers", [])
+          pythons = json.loads(os.environ["PYTHONS"]) if os.environ["PYTHONS"] else sorted(
+              {m[1] for c in classifiers if (m := re.fullmatch(r"Programming Language :: Python :: (3\.\d+)", c))},
+              key=lambda v: int(v.split(".")[1]),
+          )
+          if not pythons:
+              raise SystemExit("::error::No 'Programming Language :: Python :: 3.x' classifiers in pyproject.toml")
+          systems = {"linux": "Operating System :: POSIX :: Linux", "windows": "Operating System :: Microsoft :: Windows",
+                     "macos": "Operating System :: MacOS"}
+          if "Operating System :: OS Independent" in classifiers:
+              oses = list(systems)
+          else:
+              oses = [o for o, c in systems.items() if any(x.startswith(c) for x in classifiers)] or ["linux"]
+          runner = {"linux": "ubuntu-latest", "windows": "windows-latest", "macos": "macos-latest"}
+          include = [{"os": o, "runner": runner[o], "python": p} for o in oses for p in pythons]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"matrix={json.dumps({'include': include})}\nnewest={pythons[-1]}\n")
+          print(f"Testing Python {', '.join(pythons)} on {', '.join(oses)}")
+          EOF
+
+  lint:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    env:
+      UV_PYTHON: ${{ needs.plan.outputs.newest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: lint
+          prune-cache: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
+      - name: Use the lock file when there is one
+        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+      - name: ruff check
+        run: uv run --with ruff ruff check --output-format=github .
+      - name: ruff format
+        if: ${{ !cancelled() }}
+        run: uv run --with ruff ruff format --check .
+      - name: ty
+        if: ${{ !cancelled() }}
+        run: uv run --with ty ty check --output-format=github
+
+  tests:
+    needs: plan
+    name: tests (${{ matrix.python }}, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: {contents: read}
+    defaults:
+      run: {shell: bash}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      # services start on Linux runners only; every runner runs the same pytest
+      SERVICES: ${{ matrix.os == 'linux' && (inputs.compose-file != '' || inputs.services != '') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      # kixit's own actions, at the commit this workflow was called at
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SERVICES == 'true'
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kixit
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: ${{ matrix.python }}
+          prune-cache: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
+      - name: Use the lock file when there is one
+        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+      - name: Start the services
+        if: env.SERVICES == 'true'
+        uses: ./.kixit/.github/actions/test-services
+        with:
+          compose-file: ${{ inputs.compose-file }}
+          services: ${{ inputs.services }}
+      - name: Setup command
+        if: inputs.setup != ''
+        env:
+          SETUP: ${{ inputs.setup }}
+        run: bash -c "$SETUP"
+      - name: pytest
+        run: uv run --with pytest-github-actions-annotate-failures pytest

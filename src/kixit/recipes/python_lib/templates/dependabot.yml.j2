@@ -1,0 +1,18 @@
+# Keeps every pinned action, the central workflows ([[ central ]]) included, at its latest release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # New releases wait 7 days, time for a compromised one to be caught, except the
+    # central workflows, so their fixes arrive the same day.
+    cooldown:
+      default-days: 7
+      exclude: ['[[ central ]]*']
+    groups:
+      central-workflows:
+        patterns: ['[[ central ]]*']
+      actions:
+        patterns: ['*']
+        exclude-patterns: ['[[ central ]]*']

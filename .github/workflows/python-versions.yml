@@ -1,0 +1,44 @@
+# Central scan for CPython minor versions newer than the newest one in the classifiers.
+# The library's python-versions.yml then tests them through its own ci.yml and, if green,
+# opens a PR that adds the classifiers.
+name: python-versions
+on:
+  workflow_call:
+    outputs:
+      newer:
+        description: JSON list of newer stable minor versions ('' when there is none)
+        value: ${{ jobs.scan.outputs.newer }}
+      highest:
+        description: highest of them
+        value: ${{ jobs.scan.outputs.highest }}
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      newer: ${{ steps.scan.outputs.newer }}
+      highest: ${{ steps.scan.outputs.highest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: pyproject.toml, sparse-checkout-cone-mode: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - id: scan
+        run: |
+          uv python list --only-downloads --all-versions --output-format json > available.json
+          python3 - <<'EOF'
+          import json, os, re, tomllib
+          classifiers = tomllib.load(open("pyproject.toml", "rb"))["project"].get("classifiers", [])
+          declared = [int(m[1]) for c in classifiers if (m := re.fullmatch(r"Programming Language :: Python :: 3\.(\d+)", c))]
+          top = max(declared, default=0)
+          stable = {int(v["version_parts"]["minor"]) for v in json.load(open("available.json"))
+                    if v["implementation"] == "cpython" and v["version_parts"]["major"] == 3
+                    and not v.get("variant") and re.fullmatch(r"\d+\.\d+\.\d+", v["version"])}
+          newer = [f"3.{m}" for m in sorted(stable) if m > top]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"newer={json.dumps(newer) if newer else ''}\nhighest={newer[-1] if newer else ''}\n")
+          print(f"Declared up to 3.{top}; newer stable: {newer or 'none'}")
+          EOF

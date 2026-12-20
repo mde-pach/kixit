@@ -1,0 +1,66 @@
+# Central release preparation, called on a v* tag after python-build. It doesn't re-run the
+# tests: it checks that the tagged commit already passed `gate`, that the tag matches the built
+# version, and extracts the release notes. Publishing stays in the library's release.yml, which
+# holds the privileges (PyPI OIDC, contents: write).
+name: python-release
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: version of the built distributions (python-build's output)
+        type: string
+        required: true
+      changelog:
+        description: path of the changelog to take the release notes from ('' = GitHub-generated notes)
+        type: string
+        default: ""
+    outputs:
+      prerelease:
+        value: ${{ jobs.prepare.outputs.prerelease }}
+
+permissions: {}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions: {contents: read, checks: read}
+    outputs:
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: The tagged commit passed gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=gate" \
+            --jq '[.check_runs[] | .conclusion] | if length == 0 then "missing" elif all(. == "success") then "success" else "failure" end')
+          if [ "$result" != success ]; then
+            echo "::error::gate is '$result' on $GITHUB_SHA. Tag a commit whose CI passed."
+            exit 1
+          fi
+      - id: tag
+        name: The tag matches the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the built version $VERSION."
+            exit 1
+          fi
+          case "$VERSION" in *a*|*b*|*rc*|*dev*) p=true ;; *) p=false ;; esac
+          echo "prerelease=$p" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.changelog != ''
+        with: {persist-credentials: false, sparse-checkout: "${{ inputs.changelog }}", sparse-checkout-cone-mode: false}
+      - id: changelog
+        if: inputs.changelog != ''
+        uses: mindsers/changelog-reader-action@5ca6b859dbd794b56d53077cf5969269e676ec66 # v2.4.0
+        with:
+          path: ${{ inputs.changelog }}
+          version: ${{ inputs.version }}
+          version_scheme: pep440
+      - name: Write the notes
+        env:
+          CHANGES: ${{ steps.changelog.outputs.changes }}
+        run: printf '%s\n' "$CHANGES" > notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: notes, path: notes.md}

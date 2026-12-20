@@ -1,0 +1,26 @@
+# Central docs build with MkDocs. Uploads the built site as the `site` artifact.
+name: docs-build
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: docs
+          prune-cache: true
+          save-cache: ${{ github.event_name != 'pull_request' }}
+      - name: Use the lock file when there is one
+        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+      - name: mkdocs build
+        run: uv run --with mkdocs mkdocs build --strict --site-dir site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: site, path: site/, if-no-files-found: error}

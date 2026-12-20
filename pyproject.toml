@@ -1,0 +1,74 @@
+[project]
+name = "kixit"
+version = "0.1.0"
+description = "On-demand CI/CD boilerplate for Python libraries, kept up to date by Dependabot."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Build Tools",
+    "Typing :: Typed",
+]
+dependencies = [
+    "cyclopts>=5.7",
+    "githubkit>=0.18.0",
+    "githubkit-schemas>=26.12.12",
+    "hishel[async,httpx2]>=1.4.0",
+    "httpx2>=2.18.1",
+    "jinja2>=3.1",
+    "pyyaml>=6.0.5",
+    "questionary>=2.1",
+    "rich>=15",
+]
+
+[project.scripts]
+kixit = "kixit.cli.main:run"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.18",
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "types-pyyaml>=6.0.12.20261217",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", ".github/actions"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.importlinter]
+root_package = "kixit"
+
+[[tool.importlinter.contracts]]
+name = "Layers: cli > app > recipes > core; adapters only implement core ports"
+type = "layers"
+layers = ["kixit.cli", "kixit.app", "kixit.recipes", "kixit.core"]
+
+[[tool.importlinter.contracts]]
+name = "Domain code never touches adapters"
+type = "forbidden"
+source_modules = ["kixit.core", "kixit.recipes", "kixit.app"]
+forbidden_modules = ["kixit.adapters"]

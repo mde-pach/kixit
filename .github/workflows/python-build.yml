@@ -1,0 +1,54 @@
+# Central build: sdist + wheel, metadata and wheel-content checks, and a smoke test of the
+# wheel in a clean environment. Uploads the result as the `dist` artifact of the run.
+name: python-build
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: version of the built distributions
+        value: ${{ jobs.build.outputs.version }}
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - name: uv build
+        run: uv build --out-dir dist
+      - name: twine check
+        run: uvx twine check --strict dist/*
+      - name: check-wheel-contents
+        run: uvx check-wheel-contents dist/*.whl
+      - name: Smoke test the wheel
+        run: |
+          uv venv --quiet /tmp/smoke
+          uv pip install --quiet --python /tmp/smoke dist/*.whl
+          /tmp/smoke/bin/python - <<'EOF'
+          import importlib, importlib.metadata as md, pathlib, subprocess, sys
+          wheel = next(pathlib.Path("dist").glob("*.whl")).name
+          dist = md.distribution(wheel.split("-")[0])
+          tops = {f.parts[0].removesuffix(".py") for f in dist.files or [] if f.parts[0].endswith(".py")
+                  or (len(f.parts) > 1 and f.parts[1] == "__init__.py")}
+          for name in sorted(tops):
+              importlib.import_module(name)
+              print(f"import {name}: ok")
+          for ep in dist.entry_points.select(group="console_scripts"):
+              subprocess.run([str(pathlib.Path(sys.executable).parent / ep.name), "--help"], check=True,
+                             stdout=subprocess.DEVNULL)
+              print(f"{ep.name} --help: ok")
+          EOF
+      - id: version
+        run: |
+          wheels=(dist/*.whl)
+          name=${wheels[0]#dist/}
+          echo "version=$(echo "$name" | cut -d- -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: dist, path: dist/, if-no-files-found: error}
