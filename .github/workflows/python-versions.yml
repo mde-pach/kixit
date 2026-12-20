@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@db107860cb0e32706c61bed4957279d6c3d944a1 # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@173d5c900536b046d4e49f66165ed979244b3e06 # v0.1.0
     permissions: {contents: read}
 
   test:
