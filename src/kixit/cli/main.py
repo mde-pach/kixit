@@ -166,7 +166,12 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
             console.print()
             console.print(screens.next_step(step))
     if plan.file_changes:
-        console.print('\n Then: git add -A && git commit -m "ci: kixit" && git push\n', style="dim")
+        # the default branch requires the report check, so changes reach it through a pull request
+        console.print(
+            "\n Then open a pull request with these changes:\n"
+            '   git switch -c ci && git add -A && git commit -m "ci: kixit" && git push -u origin ci\n',
+            style="dim",
+        )
     return 0
 
 
