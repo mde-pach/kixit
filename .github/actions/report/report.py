@@ -95,6 +95,7 @@ class Report:
     base_branch: str
     cells: list[Cell]
     lint_url: str
+    linters: list[str]
     rules: list[Rule]
     tests: Tests
     coverage: Coverage | None
@@ -135,6 +136,59 @@ def relative(path: str) -> str:
     return (os.path.relpath(path, workspace) if os.path.isabs(path) else path).replace("\\", "/")
 
 
+PYRIGHTS = {
+    "pyright": "https://microsoft.github.io/pyright/#/configuration?id=type-check-diagnostics-settings",
+    "basedpyright": "https://docs.basedpyright.com/latest/configuration/config-files/#diagnostic-settings-defaults",
+}
+# mypy documents its optional checks on a second page
+MYPY_OPTIONAL = {
+    "type-arg",
+    "no-untyped-def",
+    "redundant-cast",
+    "redundant-self",
+    "comparison-overlap",
+    "no-untyped-call",
+    "no-any-return",
+    "no-any-unimported",
+    "unreachable",
+    "deprecated",
+    "redundant-expr",
+    "possibly-undefined",
+    "truthy-bool",
+    "truthy-iterable",
+    "ignore-without-code",
+    "unused-awaitable",
+    "unused-ignore",
+    "explicit-override",
+    "mutable-override",
+    "unimported-reveal",
+    "explicit-any",
+    "exhaustive-match",
+    "untyped-decorator",
+}
+BLACK = "https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html"
+
+
+# the result file each tool of the lint job leaves, in the order the card lists them
+LINTERS = {
+    "ruff": "ruff.json",
+    "ruff format": "format.json",
+    "black": "black.txt",
+    "ty": "ty.json",
+    "mypy": "mypy.json",
+    "pyright": "pyright.json",
+    "basedpyright": "basedpyright.json",
+}
+
+
+FORMATTERS = ("ruff format", "black")
+
+
+def read_linters(lint: Path) -> list[str]:
+    """The tools that ran: the project picks its formatter and type checker."""
+    return [tool for tool, name in LINTERS.items() if (lint / name).exists()]
+
+
 def read_rules(lint: Path) -> list[Rule]:
     rules: dict[tuple[str, str], Rule] = {}
 
@@ -159,6 +213,25 @@ def read_rules(lint: Path) -> list[Rule]:
             code = d["check_name"]
             url = f"https://docs.astral.sh/ty/reference/rules/#{code}"
             add("ty", code, url, d["location"]["path"], d["location"]["positions"]["begin"]["line"])
+    if (lint / "mypy.json").exists():  # one JSON object per line
+        for line in (lint / "mypy.json").read_text(encoding="utf-8").splitlines():
+            if line.startswith("{"):
+                d = json.loads(line)
+                code = d.get("code") or "error"
+                page = "error_code_list2" if code in MYPY_OPTIONAL else "error_code_list"
+                url = f"https://mypy.readthedocs.io/en/stable/{page}.html#code-{code}"
+                add("mypy", code, url, relative(d["file"]), d["line"])
+    for tool, docs in PYRIGHTS.items():
+        if (lint / f"{tool}.json").exists():
+            text = (lint / f"{tool}.json").read_text(encoding="utf-8")
+            for d in json.loads(text or "{}").get("generalDiagnostics", []):
+                if d["severity"] == "error":
+                    code = d.get("rule") or "error"
+                    add(tool, code, docs, relative(d["file"]), d["range"]["start"]["line"] + 1)
+    if (lint / "black.txt").exists():
+        for line in (lint / "black.txt").read_text(encoding="utf-8").splitlines():
+            if line.startswith("would reformat "):
+                add("black", "unformatted", BLACK, relative(line.removeprefix("would reformat ")), 1)
     return sorted(rules.values(), key=lambda r: (-r.count, r.code))
 
 
@@ -306,6 +379,7 @@ def read(directory: Path) -> Report:
             key=lambda c: (int(c.python.split(".")[1].rstrip("t")), list(SYSTEMS).index(c.system)),
         ),
         lint_url=lint_url,
+        linters=read_linters(data / "report-lint"),
         rules=read_rules(data / "report-lint"),
         tests=tests,
         coverage=read_coverage(data, diff, Path("pyproject.toml")),
@@ -440,9 +514,9 @@ def header(r: Report) -> str:
 
 
 def lint_card(r: Report) -> str:
-    tools = {"ruff": 0, "ruff format": 0, "ty": 0}
+    tools = dict.fromkeys(r.linters, 0)
     for rule in r.rules:
-        tools[rule.tool] += rule.count
+        tools[rule.tool] = tools.get(rule.tool, 0) + rule.count
     new = (
         f", {sign(r.lint - r.base['lint'])} compared with {r.base_branch}"
         if r.base and r.base.get("lint") is not None
@@ -451,11 +525,11 @@ def lint_card(r: Report) -> str:
     bullets = []
     for tool, count in tools.items():
         codes = ", ".join(
-            f"{code(x.code)} \u00d7{x.count}" for x in r.rules if x.tool == tool and tool != "ruff format"
+            f"{code(x.code)} \u00d7{x.count}" for x in r.rules if x.tool == tool and tool not in FORMATTERS
         )
         what = (
             plural(count, "file") + " to reformat"
-            if tool == "ruff format"
+            if tool in FORMATTERS
             else plural(count, "issue") + (f": {codes}" if codes else "")
         )
         bullets.append(f"- **{tool}** {what if count else 'clean'}")
@@ -548,7 +622,11 @@ def size(n: int) -> str:
 
 
 def rest_card(r: Report) -> str:
-    lines = [] if r.rules else ["- **Lint** ruff, ruff format and ty clean"]
+    # a lint job that failed with nothing readable (a tool that didn't start) is listed with the failed jobs
+    lint_failed = any(n == "lint" for n, _ in r.failed_jobs)
+    names = [*r.linters[:-2], " and ".join(r.linters[-2:])] if r.linters else []
+    shows_lint = not r.rules and not lint_failed
+    lines = [f"- **Lint** {', '.join(names) + ' ' if names else ''}clean"] if shows_lint else []
     files = " · ".join(
         f"[{code(name)}]({r.run.get('html_url', '')}#artifacts) <sub>{size(n)}</sub>" for name, n in r.dist
     )
@@ -558,12 +636,12 @@ def rest_card(r: Report) -> str:
         lines.append(f"- **Build** {files}" if files else "- **Build** passed")
     if not lines:
         return ""
-    title = "Lint and build" if not r.rules and r.build_ok is not None else "Lint" if not r.rules else "Build"
+    title = "Lint and build" if shows_lint and r.build_ok is not None else "Lint" if shows_lint else "Build"
     return quote(f"[!TIP]\n#### {title}\n" + "\n".join(lines))
 
 
 def other_card(r: Report) -> str:
-    others = [(n, u) for n, u in r.failed_jobs if n != "lint"]
+    others = [(n, u) for n, u in r.failed_jobs if n != "lint" or not r.rules]
     return (
         quote("[!CAUTION]\n#### Other jobs failed\n" + "\n".join(f"- [{n}]({u})" for n, u in others))
         if others

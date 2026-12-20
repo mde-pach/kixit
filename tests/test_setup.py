@@ -62,8 +62,10 @@ def test_first_run_creates_the_workflows() -> None:
         OWNED["release"]: Kind.CREATE,
         OWNED["versions"]: Kind.CREATE,
         OWNED["dependabot"]: Kind.CREATE,
+        "pyproject.toml": Kind.UPDATE,
     }
-    assert files.files["pyproject.toml"] == INDEPENDENT
+    # nothing configured: the linter and the type checker the CI runs are written into the project
+    assert files.files["pyproject.toml"] == INDEPENDENT + "\n[tool.ruff]\n\n[tool.ty]\n"
     ci = files.files[CI]
     assert f"mde-pach/kixit/.github/workflows/python-checks.yml@{'a' * 40} # v0.1.0" in ci
 

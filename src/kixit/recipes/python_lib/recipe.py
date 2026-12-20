@@ -10,7 +10,7 @@ import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
 from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
-from kixit.recipes.python_lib import badges
+from kixit.recipes.python_lib import badges, dependabot, tools
 from kixit.recipes.python_lib import classifiers as cls
 
 CENTRAL = "mde-pach/kixit"
@@ -122,6 +122,26 @@ class PythonLib:
                 "the section of the released version" if changelog else "from merged PRs",
             )
         )
+        configured = tools.configured(text, files.read)
+        adding = tools.missing_tables(configured)
+        found.append(
+            Finding(
+                "Lint, format",
+                f"ruff · {tools.formatter(configured)}",
+                "adds [tool.ruff] to pyproject.toml"
+                if "ruff" in adding
+                else "from the project's configuration",
+                Level.NOTE if "ruff" in adding else Level.OK,
+            )
+        )
+        found.append(
+            Finding(
+                "Type checker",
+                tools.type_checker(configured),
+                "adds [tool.ty] to pyproject.toml" if "ty" in adding else "from the project's configuration",
+                Level.NOTE if "ty" in adding else Level.OK,
+            )
+        )
         readme = next((r for r in README_FILES if files.read(r) is not None), "")
         compose = next((c for c in COMPOSE_FILES if files.read(c) is not None), "")
         if compose:
@@ -136,6 +156,8 @@ class PythonLib:
         facts: dict[str, object] = {
             "name": name if isinstance(name, str) else "",
             "pyproject": text,
+            "tables": adding,
+            "dependabot": dependabot.kept(files.read(OWNED["dependabot"])),
             "oses": oses,
             "docs": docs,
             "changelog": changelog,
@@ -239,8 +261,13 @@ class PythonLib:
                 files[path] = None
                 continue
             files[path] = _env().get_template(f"{key}.yml.j2").render(context)
+        files[OWNED["dependabot"]] = (files[OWNED["dependabot"]] or "") + str(facts["dependabot"])
         if "oses" in answers.choices and set(answers.choices["oses"]) != set(_strs(facts["oses"])):
             files["pyproject.toml"] = cls.with_oses(str(facts["pyproject"]), answers.choices["oses"])
+        tables = _strs(facts["tables"])
+        if tables:
+            current = files.get("pyproject.toml") or str(facts["pyproject"])
+            files["pyproject.toml"] = tools.with_tables(current, tables)
         readme = str(facts["readme"])
         if readme:
             text = files.get("pyproject.toml") or str(facts["pyproject"])

@@ -80,21 +80,74 @@ jobs:
           save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Use the lock file when there is one
         run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
+      # the formatter and type checker the project configures, read again on every run like the
+      # Pythons: black when configured (ruff otherwise); the first of mypy, pyright, basedpyright, ty
+      - name: Which tools
+        id: tools
+        run: |
+          python3 - <<'EOF'
+          import os, tomllib
+          from pathlib import Path
+          tables = tomllib.loads(Path("pyproject.toml").read_text()).get("tool", {})
+          files = {"ruff": ("ruff.toml", ".ruff.toml"), "black": (), "mypy": ("mypy.ini", ".mypy.ini"),
+                   "pyright": ("pyrightconfig.json",), "basedpyright": (), "ty": ("ty.toml",)}
+          found = {name for name, own in files.items() if name in tables or any(Path(f).is_file() for f in own)}
+          cfg = Path("setup.cfg")
+          if cfg.is_file() and any(line.strip() == "[mypy]" for line in cfg.read_text().splitlines()):
+              found.add("mypy")
+          fmt = "black" if "black" in found else "ruff"
+          types = next((t for t in ("mypy", "pyright", "basedpyright", "ty") if t in found), "ty")
+          # mypy checks nothing unless its configuration names `files`: then the whole project
+          import configparser
+          ini = configparser.ConfigParser()
+          ini.read([f for f in ("mypy.ini", ".mypy.ini", "setup.cfg") if Path(f).is_file()])
+          has_files = "files" in tables.get("mypy", {}) or ini.has_option("mypy", "files")
+          target = "." if types == "mypy" and not has_files else ""
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"format={fmt}\ntypes={types}\ntarget={target}\n")
+          print(f"Formatter: {fmt}; type checker: {types}")
+          EOF
       - name: ruff check
         run: uv run --with ruff ruff check --output-format=github .
       - name: ruff format
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tools.outputs.format == 'ruff' }}
         run: uv run --with ruff ruff format --check .
-      - name: ty
+      - name: black
+        if: ${{ !cancelled() && steps.tools.outputs.format == 'black' }}
+        run: uv run --with black black --check .
+      - name: ${{ steps.tools.outputs.types }}
         if: ${{ !cancelled() }}
-        run: uv run --with ty ty check --output-format=github
+        env:
+          TYPES: ${{ steps.tools.outputs.types }}
+          TARGET: ${{ steps.tools.outputs.target }}
+        run: |
+          target=(); if [ -n "$TARGET" ]; then target=("$TARGET"); fi
+          if [ "$TYPES" = ty ]; then
+            uv run --with ty ty check --output-format=github
+          else
+            uv run --with "$TYPES" "$TYPES" "${target[@]}"
+          fi
       - name: Keep the results for the report
         if: ${{ !cancelled() }}
+        env:
+          FORMAT: ${{ steps.tools.outputs.format }}
+          TYPES: ${{ steps.tools.outputs.types }}
+          TARGET: ${{ steps.tools.outputs.target }}
         run: |
-          mkdir -p "$RUNNER_TEMP/report"
-          uv run --with ruff ruff check --exit-zero --output-format=json -o "$RUNNER_TEMP/report/ruff.json" .
-          uv run --with ruff ruff format --check --output-format=json . > "$RUNNER_TEMP/report/format.json" || true
-          uv run --with ty ty check --exit-zero --output-format=gitlab > "$RUNNER_TEMP/report/ty.json"
+          out="$RUNNER_TEMP/report"
+          target=(); if [ -n "$TARGET" ]; then target=("$TARGET"); fi
+          mkdir -p "$out"
+          uv run --with ruff ruff check --exit-zero --output-format=json -o "$out/ruff.json" .
+          if [ "$FORMAT" = black ]; then
+            uv run --with black black --check . 2> "$out/black.txt" || true
+          else
+            uv run --with ruff ruff format --check --output-format=json . > "$out/format.json" || true
+          fi
+          case "$TYPES" in
+            ty) uv run --with ty ty check --exit-zero --output-format=gitlab > "$out/ty.json" ;;
+            mypy) uv run --with mypy mypy -O json "${target[@]}" > "$out/mypy.json" || true ;;
+            *) uv run --with "$TYPES" "$TYPES" --outputjson > "$out/$TYPES.json" || true ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: {name: report-lint, path: '${{ runner.temp }}/report', if-no-files-found: ignore}
