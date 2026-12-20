@@ -1,22 +1,18 @@
 # Update a project
 
-Run the recipe again:
+Run the same recipe again:
 
 ```
-uvx kixit python-lib
+uvx kixit <recipe>
 ```
 
-kixit reads back the answers you gave last time from the files it wrote, compares what it would
-write now with what's there, and shows the diff. Confirm, then put the changes through a pull
-request as it suggests.
+kixit reads back your previous answers from what the recipe wrote, compares what it would write
+now with what's there, and shows the difference before applying it.
 
 - If nothing changed, it says the project is up to date and writes nothing.
-- To answer the questions again (systems, services, setup command), add `--customise`.
+- To answer the questions again, add `--customise`.
 - To check in a script whether an update is due, use `--dry-run`: it exits with 1 when something would change.
-- To write the files without touching repository settings, add `--no-github`.
+- To change files only and leave repository settings alone, add `--no-github`.
 
-Edits you made by hand to the files kixit writes are replaced; the diff shows them before you
+Edits you made by hand to what the recipe writes are replaced; the diff shows them before you
 confirm.
-
-You don't need to run kixit to get fixes to the shared workflows: Dependabot opens a pull request
-when a new version is out.

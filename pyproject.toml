@@ -1,7 +1,7 @@
 [project]
 name = "kixit"
 version = "0.1.0"
-description = "Set up a project once, then keep it set up: recipes for CI, releases and docs."
+description = "Set up a project once, then keep it set up."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"

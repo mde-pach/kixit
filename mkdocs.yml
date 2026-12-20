@@ -19,13 +19,12 @@ markdown_extensions:
   - tables
 nav:
   - Home: index.md
-  - Tutorial: tutorial.md
-  - How-to guides:
-      - Update a project: how-to/update.md
-      - Publish the first release: how-to/first-release.md
-      - Tests that need services: how-to/test-services.md
-      - Add a section to the report: how-to/report-section.md
+  - How kixit works: explanation/how-kixit-works.md
+  - Update a project: how-to/update.md
   - Recipes:
-      - python-lib: recipes/python-lib.md
-  - Explanation:
-      - How kixit works: explanation/how-kixit-works.md
+      - python-lib:
+          - recipes/python-lib/index.md
+          - Tutorial: recipes/python-lib/tutorial.md
+          - Publish the first release: recipes/python-lib/first-release.md
+          - Tests that need services: recipes/python-lib/test-services.md
+          - Add a section to the report: recipes/python-lib/report-section.md

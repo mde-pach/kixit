@@ -1,4 +1,4 @@
-# Set up your first project
+# Tutorial: set up a library
 
 In this tutorial you'll give a small Python library its CI with the `python-lib` recipe, and
 watch the first pull request go green with its report.
@@ -45,5 +45,5 @@ anything that needs attention. Every chip and file in it is a link.
 Once the verdict says **Ready to merge**, merge the pull request.
 
 Your library now has its CI. Next time you run `uvx kixit python-lib`, kixit updates what it
-wrote; see [update a project](how-to/update.md). Before the first release, follow
-[publish the first release](how-to/first-release.md).
+wrote; see [update a project](../../how-to/update.md). Before the first release, follow
+[publish the first release](first-release.md).

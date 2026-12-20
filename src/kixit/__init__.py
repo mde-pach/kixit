@@ -1,1 +1,1 @@
-"""kixit: CI/CD boilerplate for Python libraries, kept up to date by Dependabot."""
+"""kixit: set up a project once, then keep it set up."""

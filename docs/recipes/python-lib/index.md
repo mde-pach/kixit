@@ -2,6 +2,10 @@
 
 CI, releases, docs and Python-version upkeep for a pure-Python library on GitHub.
 
+- New to it? Follow the [tutorial](tutorial.md).
+- Guides: [publish the first release](first-release.md), [tests that need services](test-services.md),
+  [add a section to the report](report-section.md).
+
 ```
 uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PATH]
 ```
@@ -41,7 +45,7 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 | Tests start containers themselves | `docker: true` in `ci.yml` |
 | A command to run before the tests | `setup` in `ci.yml` |
 
-Services start on Linux runners only: see [tests that need services](../how-to/test-services.md).
+Services start on Linux runners only: see [tests that need services](test-services.md).
 
 ## Files
 
@@ -87,7 +91,26 @@ It shows:
 - one line per Python version, with a chip per system linking to its job;
 - a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;
-- the sections your own jobs add (see [add a section to the report](../how-to/report-section.md)).
+- the sections your own jobs add (see [add a section to the report](report-section.md)).
 
 Coverage uses coverage's own settings from `pyproject.toml`: `[tool.coverage.run]` decides what's
 measured, and `[tool.coverage.report] fail_under` is the limit below which the coverage chip is red.
+
+## How it fits together
+
+The files python-lib writes are short: they say when to run and with which answers, and call
+shared workflows in kixit's repository, pinned to a commit:
+
+```yaml
+checks:
+  uses: mde-pach/kixit/.github/workflows/python-checks.yml@<commit> # v0.1.0
+```
+
+The work itself (the test matrix, the lint, the build, the report) lives in one place. When it
+improves, Dependabot opens a pull request that moves the pin, and your CI runs the new version on
+that pull request before you merge it. Those calls are also how kixit recognises the files later.
+
+GitHub requires checks by name, and a test matrix has one name per cell that changes with the
+classifiers, so requiring them one by one goes stale. The report job reads every other job's
+result and fails when any of them failed: it's the one check the ruleset requires, and changes
+reach the default branch through pull requests whose report passed.

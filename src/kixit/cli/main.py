@@ -26,7 +26,7 @@ from kixit.recipes import RECIPES
 console = Console(highlight=False)
 app = App(
     name="kixit",
-    help="CI, releases and docs for your project, written once and kept up to date by Dependabot.",
+    help="Set up a project once, then keep it set up: run a recipe, and run it again to update.",
     version=lambda: _version(),
 )
 
