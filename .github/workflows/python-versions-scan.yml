@@ -36,7 +36,8 @@ jobs:
           top = max(declared, default=0)
           stable = {int(v["version_parts"]["minor"]) for v in json.load(open("available.json"))
                     if v["implementation"] == "cpython" and v["version_parts"]["major"] == 3
-                    and not v.get("variant") and re.fullmatch(r"\d+\.\d+\.\d+", v["version"])}
+                    # the normal build: no variant before uv 0.9, "default" since
+                    and v.get("variant") in (None, "default") and re.fullmatch(r"\d+\.\d+\.\d+", v["version"])}
           newer = [f"3.{m}" for m in sorted(stable) if m > top]
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"newer={json.dumps(newer) if newer else ''}\nhighest={newer[-1] if newer else ''}\n")
