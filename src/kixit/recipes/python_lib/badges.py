@@ -11,8 +11,8 @@ SHIELDS = "https://img.shields.io"
 OS_LABEL = {"linux": "linux", "macos": "macos", "windows": "windows"}
 _OURS = re.compile(
     r"\[!\[CI\]\(https://github\.com/[^)\s]+/actions/workflows/ci\.yml/badge\.svg\)\]\([^)\s]+\)"
-    rf"|!\[(?:Python|OS)\]\({re.escape(SHIELDS)}/badge/[^)\s]+\)"
-    rf"|!\[License\]\({re.escape(SHIELDS)}/github/license/[^)\s]+\)"
+    # a hand-written shield with one of these labels is replaced too, so it isn't shown twice
+    rf"|!\[(?:Python|OS|License)\]\({re.escape(SHIELDS)}/[^)\s]+\)"
 )
 
 
