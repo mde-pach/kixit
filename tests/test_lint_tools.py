@@ -35,6 +35,12 @@ def ci_choice(project: Path) -> tuple[str, str]:
     return values["format"], values["types"]
 
 
+def ci_target(project: Path) -> str:
+    ci_choice(project)
+    values = dict(line.split("=", 1) for line in (project / "output").read_text().splitlines())
+    return values["target"]
+
+
 def kixit_choice(project: Path) -> tuple[str, str]:
     def read(name: str) -> str | None:
         path = project / name
@@ -97,3 +103,25 @@ def test_added_tables_go_at_the_end_and_leave_the_rest_alone() -> None:
     assert tools.with_tables(text, ["ruff", "ty"]) == text + "\n[tool.ruff]\n\n[tool.ty]\n"
     assert tools.with_tables(text.rstrip("\n"), ["ruff"]) == text + "\n[tool.ruff]\n"
     assert tools.with_tables(text, []) == text
+
+
+@pytest.mark.parametrize(
+    ("tables", "others", "target"),
+    [
+        # mypy checks nothing without files: the CI hands it the project
+        ("[tool.mypy]\nstrict = true\n", {}, "."),
+        ("[tool.mypy]\nfiles = ['src', 'tests']\n", {}, ""),
+        ("", {"mypy.ini": "[mypy]\nfiles = src\n"}, ""),
+        ("", {".mypy.ini": "[mypy]\nstrict = True\n"}, "."),
+        ("", {"setup.cfg": "[mypy]\nfiles = src\n"}, ""),
+        ("[tool.pyright]\n", {}, ""),
+        ("", {}, ""),
+    ],
+)
+def test_mypy_gets_the_project_only_when_its_configuration_names_no_files(
+    tmp_path: Path, tables: str, others: dict[str, str], target: str
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(BASE + tables)
+    for path, text in others.items():
+        (tmp_path / path).write_text(text)
+    assert ci_target(tmp_path) == target

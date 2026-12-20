@@ -354,3 +354,30 @@ def test_black_files_to_reformat(tmp_path: Path, monkeypatch: MonkeyPatch) -> No
     text = rendered(with_tools(run, tmp_path, {"black.txt": black, "ty.json": "[]"}))
     assert "> - **black** 1 file to reformat" in text
     assert "ruff format" not in text
+
+
+def test_a_lint_job_failing_with_nothing_to_read_is_a_failed_job(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    lint = run / "data" / "report-lint"
+    (lint / "ruff.json").write_text("[]", encoding="utf-8")
+    jobs = run / "jobs.jsonl"
+    lines = [json.loads(x) for x in jobs.read_text(encoding="utf-8").splitlines()]
+    for job in lines:
+        if job["name"].endswith("lint"):
+            job["conclusion"] = "failure"
+    jobs.write_text("".join(json.dumps(j) + "\n" for j in lines), encoding="utf-8")
+    text = rendered(run)
+    assert text.startswith("## \u274c Not ready to merge: lint failed")
+    assert "#### Other jobs failed" in text
+    assert "clean" not in text
+
+
+def test_a_clean_lint_names_the_tools_that_ran(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    (run / "data" / "report-lint" / "ruff.json").write_text("[]", encoding="utf-8")
+    text = rendered(run)
+    assert "> - **Lint** ruff, ruff format and ty clean" in text
+    text = rendered(with_tools(run, tmp_path, {"mypy.json": "", "black.txt": ""}))
+    assert "> - **Lint** ruff, black and mypy clean" in text

@@ -97,8 +97,14 @@ jobs:
               found.add("mypy")
           fmt = "black" if "black" in found else "ruff"
           types = next((t for t in ("mypy", "pyright", "basedpyright", "ty") if t in found), "ty")
+          # mypy checks nothing unless its configuration names `files`: then the whole project
+          import configparser
+          ini = configparser.ConfigParser()
+          ini.read([f for f in ("mypy.ini", ".mypy.ini", "setup.cfg") if Path(f).is_file()])
+          has_files = "files" in tables.get("mypy", {}) or ini.has_option("mypy", "files")
+          target = "." if types == "mypy" and not has_files else ""
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"format={fmt}\ntypes={types}\n")
+              out.write(f"format={fmt}\ntypes={types}\ntarget={target}\n")
           print(f"Formatter: {fmt}; type checker: {types}")
           EOF
       - name: ruff check
@@ -113,19 +119,23 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           TYPES: ${{ steps.tools.outputs.types }}
+          TARGET: ${{ steps.tools.outputs.target }}
         run: |
+          target=(); if [ -n "$TARGET" ]; then target=("$TARGET"); fi
           if [ "$TYPES" = ty ]; then
             uv run --with ty ty check --output-format=github
           else
-            uv run --with "$TYPES" "$TYPES"
+            uv run --with "$TYPES" "$TYPES" "${target[@]}"
           fi
       - name: Keep the results for the report
         if: ${{ !cancelled() }}
         env:
           FORMAT: ${{ steps.tools.outputs.format }}
           TYPES: ${{ steps.tools.outputs.types }}
+          TARGET: ${{ steps.tools.outputs.target }}
         run: |
           out="$RUNNER_TEMP/report"
+          target=(); if [ -n "$TARGET" ]; then target=("$TARGET"); fi
           mkdir -p "$out"
           uv run --with ruff ruff check --exit-zero --output-format=json -o "$out/ruff.json" .
           if [ "$FORMAT" = black ]; then
@@ -135,7 +145,7 @@ jobs:
           fi
           case "$TYPES" in
             ty) uv run --with ty ty check --exit-zero --output-format=gitlab > "$out/ty.json" ;;
-            mypy) uv run --with mypy mypy -O json > "$out/mypy.json" || true ;;
+            mypy) uv run --with mypy mypy -O json "${target[@]}" > "$out/mypy.json" || true ;;
             *) uv run --with "$TYPES" "$TYPES" --outputjson > "$out/$TYPES.json" || true ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

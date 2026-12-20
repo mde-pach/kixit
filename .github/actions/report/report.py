@@ -595,7 +595,11 @@ def size(n: int) -> str:
 
 
 def rest_card(r: Report) -> str:
-    lines = [] if r.rules else ["- **Lint** ruff, ruff format and ty clean"]
+    # a lint job that failed with nothing readable (a tool that didn't start) is listed with the failed jobs
+    lint_failed = any(n == "lint" for n, _ in r.failed_jobs)
+    names = [*r.linters[:-2], " and ".join(r.linters[-2:])] if r.linters else []
+    shows_lint = not r.rules and not lint_failed
+    lines = [f"- **Lint** {', '.join(names) + ' ' if names else ''}clean"] if shows_lint else []
     files = " · ".join(
         f"[{code(name)}]({r.run.get('html_url', '')}#artifacts) <sub>{size(n)}</sub>" for name, n in r.dist
     )
@@ -605,12 +609,12 @@ def rest_card(r: Report) -> str:
         lines.append(f"- **Build** {files}" if files else "- **Build** passed")
     if not lines:
         return ""
-    title = "Lint and build" if not r.rules and r.build_ok is not None else "Lint" if not r.rules else "Build"
+    title = "Lint and build" if shows_lint and r.build_ok is not None else "Lint" if shows_lint else "Build"
     return quote(f"[!TIP]\n#### {title}\n" + "\n".join(lines))
 
 
 def other_card(r: Report) -> str:
-    others = [(n, u) for n, u in r.failed_jobs if n != "lint"]
+    others = [(n, u) for n, u in r.failed_jobs if n != "lint" or not r.rules]
     return (
         quote("[!CAUTION]\n#### Other jobs failed\n" + "\n".join(f"- [{n}]({u})" for n, u in others))
         if others
