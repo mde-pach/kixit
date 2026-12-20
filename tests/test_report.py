@@ -284,3 +284,73 @@ def test_the_verdict_step_fails_the_job_when_the_run_failed(
         report.main()
     assert (run / "passed").exists() is passed
     assert (run / "verdict.txt").read_text(encoding="utf-8").startswith(verdict)
+
+
+# The projects pick their formatter and type checker: each tool's own output, as measured
+MYPY = (
+    '{"file": "src/svclib/io.py", "line": 3, "column": 9, "end_line": 3, "end_column": 12, '
+    '"message": "Incompatible types in assignment", "hint": null, '
+    '"code": "assignment", "severity": "error"}\n'
+)
+PYRIGHT = {
+    "generalDiagnostics": [
+        {
+            "file": "{root}/src/svclib/io.py",
+            "severity": "error",
+            "message": "Type is not assignable",
+            "range": {"start": {"line": 2, "character": 9}, "end": {"line": 2, "character": 12}},
+            "rule": "reportAssignmentType",
+        },
+        {
+            "file": "{root}/src/svclib/io.py",
+            "severity": "warning",
+            "message": "Import is not accessed",
+            "range": {"start": {"line": 0, "character": 7}, "end": {"line": 0, "character": 9}},
+            "rule": "reportUnusedImport",
+        },
+    ]
+}
+
+
+def with_tools(run: Path, root: Path, files: dict[str, str]) -> Path:
+    lint = run / "data" / "report-lint"
+    for name in ("format.json", "ty.json"):
+        (lint / name).unlink()
+    for name, text in files.items():
+        (lint / name).write_text(text.replace("{root}", str(root)), encoding="utf-8")
+    return run
+
+
+@pytest.mark.parametrize("checker", ["pyright", "basedpyright"])
+def test_pyright_errors_are_counted_warnings_are_not(
+    tmp_path: Path, monkeypatch: MonkeyPatch, checker: str
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    text = rendered(with_tools(run, tmp_path, {f"{checker}.json": json.dumps(PYRIGHT), "format.json": "[]"}))
+    assert f"> - **{checker}** 1 issue: `reportAssignmentType` \u00d71" in text
+    assert "**ty**" not in text
+    assert "src/svclib/io.py#L3" in text
+
+
+def test_mypy_lines_are_read_one_by_one(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    text = rendered(with_tools(run, tmp_path, {"mypy.json": MYPY, "format.json": "[]"}))
+    assert "> - **mypy** 1 issue: `assignment` \u00d71" in text
+    assert "https://mypy.readthedocs.io/en/stable/_refs.html#code-assignment" in text
+
+
+def test_a_clean_type_checker_is_listed_as_clean(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    text = rendered(with_tools(run, tmp_path, {"mypy.json": "", "format.json": "[]"}))
+    assert "> - **mypy** clean" in text
+
+
+def test_black_files_to_reformat(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    black = (
+        "would reformat {root}/src/svclib/io.py\n\n"
+        "Oh no! \U0001f4a5 \U0001f494 \U0001f4a5\n1 file would be reformatted.\n"
+    )
+    text = rendered(with_tools(run, tmp_path, {"black.txt": black, "ty.json": "[]"}))
+    assert "> - **black** 1 file to reformat" in text
+    assert "ruff format" not in text

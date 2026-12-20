@@ -31,6 +31,7 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 | Python classifiers | the Pythons tested, read again on every CI run |
 | `Operating System` classifiers | the systems tested (`OS Independent`: Linux, macOS, Windows) |
 | `uv.lock` | installs use the lock file when there is one |
+| Tool configuration (`[tool.X]` in `pyproject.toml`, or the tool's own file) | the formatter and type checker the lint job runs, read again on every CI run |
 | `mkdocs.yml` | docs are built and published when it exists |
 | `CHANGELOG.md` | release notes, when it exists |
 | PyPI | whether the name is already published |
@@ -55,7 +56,8 @@ Services start on Linux runners only: see [tests that need services](test-servic
 | `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release. |
 | `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch, `/pr-preview/pr-N/` per pull request. |
 | `.github/workflows/python-versions.yml` | Weekly: tests the newest CPython and, if green, opens a pull request adding its classifier. |
-| `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. |
+| `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
+| `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The OS classifiers when you pick the systems. Nothing else changes. |
 | `README.md` | Badges under the title: CI, the Python versions and systems from the classifiers, the license. Each run rewrites them, so they follow the classifiers; your other badges and text are left alone. |
 
 Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to a commit.
@@ -74,7 +76,7 @@ Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to 
 | Job | Runs |
 |---|---|
 | `checks / plan` | reads the classifiers into the test matrix |
-| `checks / lint` | `ruff check`, `ruff format --check`, `ty check`, on the newest Python |
+| `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
 | `checks / tests (<python>, <os>)` | `pytest` on each Python × system; coverage on the newest Python on Linux |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |
 | `report / report` | the report; fails when any other job failed |
