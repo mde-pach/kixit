@@ -21,19 +21,20 @@ concurrency:
 
 jobs:
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@5e753aee573ff492501618fb1d5d652ad2b75410 # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@2899297b07dcab5e2758f5f5af94230701a27224 # v0.1.0
     permissions: {contents: read}
     with:
       pythons: ${{ inputs.pythons }}
 
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@5e753aee573ff492501618fb1d5d652ad2b75410 # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@2899297b07dcab5e2758f5f5af94230701a27224 # v0.1.0
     permissions: {contents: read}
 
   # the check to require on the default branch: it fails when any job above failed
   report:
     if: ${{ !cancelled() }}
     needs: [checks, build]
-    uses: mde-pach/kixit/.github/workflows/python-report.yml@5e753aee573ff492501618fb1d5d652ad2b75410 # v0.1.0
-    permissions: {contents: read, actions: read}
+    uses: mde-pach/kixit/.github/workflows/python-report.yml@2899297b07dcab5e2758f5f5af94230701a27224 # v0.1.0
+    # pull-requests: write is for the report's comment on the PR
+    permissions: {contents: read, actions: read, pull-requests: write}
 
