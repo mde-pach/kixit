@@ -5,11 +5,13 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import pyproject
 from fakes import MemoryFiles
 from test_setup import DEFAULTS, run
 
 from kixit.recipes.python_lib import classifiers as cls
+from kixit.recipes.python_lib.recipe import CENTRAL
 
 ROOT = Path(__file__).parent.parent
 ACTIONLINT = shutil.which("actionlint")
@@ -61,3 +63,48 @@ def test_written_workflows_pass(tmp_path: Path, docs: bool, changelog: bool, ser
 def test_central_workflows_pass() -> None:
     done = _actionlint(*sorted((ROOT / ".github/workflows").glob("*.yml")))
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+LEVEL = {"none": 0, "read": 1, "write": 2}
+
+
+def _granted(job: dict[str, object]) -> dict[str, int]:
+    permissions = job.get("permissions") or {}
+    assert isinstance(permissions, dict)
+    return {str(k): LEVEL[str(v)] for k, v in permissions.items()}
+
+
+def _called(uses: str, written: dict[str, str]) -> dict[str, object] | None:
+    """The workflow a job's `uses:` calls: one written next to it, or a central one in this repo."""
+    if uses.startswith("./"):
+        text = written.get(uses[2:])
+    elif uses.startswith(f"{CENTRAL}/") and "@" in uses:
+        text = (ROOT / uses.removeprefix(f"{CENTRAL}/").split("@")[0]).read_text()
+    else:
+        return None
+    assert text is not None, uses
+    loaded: dict[str, object] = yaml.safe_load(text)
+    return loaded
+
+
+def test_callers_grant_what_the_called_workflows_ask() -> None:
+    # GitHub refuses to start a run whose called workflow asks for more than the caller grants
+    files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
+    files.write("mkdocs.yml", "site_name: demo\n")
+    run(files, *DEFAULTS)
+    written = {p: t for p, t in files.files.items() if p.startswith(".github/workflows/")}
+    short = []
+    for path, text in written.items():
+        jobs: dict[str, dict[str, object]] = yaml.safe_load(text)["jobs"]
+        for name, job in jobs.items():
+            called = _called(str(job.get("uses", "")), written)
+            if called is None:
+                continue
+            granted = _granted(job)
+            called_jobs = called["jobs"]
+            assert isinstance(called_jobs, dict)
+            for inner_name, inner in called_jobs.items():
+                for scope, level in _granted(inner).items():
+                    if granted.get(scope, 0) < level:
+                        short.append(f"{path} {name} -> {inner_name}: {scope}")
+    assert short == []

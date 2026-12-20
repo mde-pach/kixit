@@ -21,7 +21,8 @@ jobs:
     needs: scan
     if: needs.scan.outputs.newer != ''
     uses: ./.github/workflows/ci.yml
-    permissions: {contents: read}
+    # what ci.yml's jobs ask for: GitHub refuses to start the run when the caller grants less
+    permissions: {contents: read, actions: read, pull-requests: write}
     with:
       pythons: ${{ needs.scan.outputs.newer }}
 
