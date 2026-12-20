@@ -436,7 +436,7 @@ def header(r: Report) -> str:
         )
         for py, cells in pythons.items()
     ]
-    return f"## {verdict(r)}\n{line}\n\n{' '.join(chips)}\n\n" + "<br>\n".join(rows)
+    return f"## {verdict(r)}\n{line}\n\n{' '.join(chips)}\n\n" + "\\\n".join(rows)
 
 
 def lint_card(r: Report) -> str:

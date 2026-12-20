@@ -261,3 +261,11 @@ def test_junit_from_windows_runners_has_forward_slash_paths(tmp_path: Path) -> N
     )
     tests = report.read_tests(tmp_path, {})
     assert (tests.failures[0].path, tests.failures[0].line) == ("tests/test_io.py", 7)
+
+
+def test_python_rows_break_once_so_they_sit_close(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    rows = [x for x in text.splitlines() if x.startswith("<kbd>🐍")]
+    # `<br>` plus the newline renders as two breaks on GitHub; a trailing backslash is one
+    assert [r.endswith("\\") for r in rows] == [True, False]
+    assert "<br>" not in "".join(rows)
