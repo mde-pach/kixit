@@ -185,8 +185,6 @@ jobs:
           cache-suffix: ${{ matrix.python }}
           prune-cache: true
           save-cache: ${{ github.event_name != 'pull_request' }}
-      - name: Use the lock file when there is one
-        run: if [ -f uv.lock ]; then echo UV_LOCKED=1 >> "$GITHUB_ENV"; fi
       - name: Start the services
         if: env.SERVICES == 'true'
         uses: ./.kixit/.github/actions/test-services
@@ -210,6 +208,8 @@ jobs:
             with+=(--with pytest-cov)
             args+=(--cov --cov-report=json:"$REPORT/coverage.json")
           fi
+          # the lock file applies to this uv only: a UV_LOCKED variable would reach the uv the tests run
+          if [ -f uv.lock ]; then with=(--locked "${with[@]}"); fi
           uv run "${with[@]}" pytest "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
