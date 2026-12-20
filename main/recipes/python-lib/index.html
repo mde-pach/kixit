@@ -930,6 +930,10 @@
 <td>installs use the lock file when there is one</td>
 </tr>
 <tr>
+<td>Tool configuration (<code>[tool.X]</code> in <code>pyproject.toml</code>, or the tool's own file)</td>
+<td>the formatter and type checker the lint job runs, read again on every CI run</td>
+</tr>
+<tr>
 <td><code>mkdocs.yml</code></td>
 <td>docs are built and published when it exists</td>
 </tr>
@@ -1002,7 +1006,11 @@
 </tr>
 <tr>
 <td><code>.github/dependabot.yml</code></td>
-<td>Weekly: updates every pinned action, kixit's shared workflows included.</td>
+<td>Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept.</td>
+</tr>
+<tr>
+<td><code>pyproject.toml</code></td>
+<td><code>[tool.ruff]</code> when no ruff configuration exists, <code>[tool.ty]</code> when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The OS classifiers when you pick the systems. Nothing else changes.</td>
 </tr>
 <tr>
 <td><code>README.md</code></td>
@@ -1053,7 +1061,7 @@
 </tr>
 <tr>
 <td><code>checks / lint</code></td>
-<td><code>ruff check</code>, <code>ruff format --check</code>, <code>ty check</code>, on the newest Python</td>
+<td><code>ruff check</code>; <code>black --check</code> when <code>[tool.black]</code> is configured, <code>ruff format --check</code> otherwise; the first configured of mypy, pyright, basedpyright and ty (<code>ty</code> when none is). On the newest Python, with the project's own configuration.</td>
 </tr>
 <tr>
 <td><code>checks / tests (&lt;python&gt;, &lt;os&gt;)</code></td>
