@@ -317,7 +317,9 @@ def with_tools(run: Path, root: Path, files: dict[str, str]) -> Path:
     for name in ("format.json", "ty.json"):
         (lint / name).unlink()
     for name, text in files.items():
-        (lint / name).write_text(text.replace("{root}", str(root)), encoding="utf-8")
+        # the tools write the absolute path: escaped in JSON, as it is (backslashes on Windows) in text
+        where = json.dumps(str(root))[1:-1] if name.endswith(".json") else str(root)
+        (lint / name).write_text(text.replace("{root}", where), encoding="utf-8")
     return run
 
 
@@ -336,7 +338,7 @@ def test_mypy_lines_are_read_one_by_one(tmp_path: Path, monkeypatch: MonkeyPatch
     run = given_run(tmp_path, monkeypatch, failing=True)
     text = rendered(with_tools(run, tmp_path, {"mypy.json": MYPY, "format.json": "[]"}))
     assert "> - **mypy** 1 issue: `assignment` \u00d71" in text
-    assert "https://mypy.readthedocs.io/en/stable/_refs.html#code-assignment" in text
+    assert "https://mypy.readthedocs.io/en/stable/error_code_list.html#code-assignment" in text
 
 
 def test_a_clean_type_checker_is_listed_as_clean(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

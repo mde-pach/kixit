@@ -6,6 +6,8 @@ workflows and Dependabot entries, docs, a changelog, a license. For each file th
 tests say what it writes and what it must leave exactly as it was; and a second run changes nothing.
 """
 
+from collections.abc import Callable
+
 import pytest
 import yaml
 from conftest import pyproject
@@ -109,9 +111,8 @@ def existing() -> MemoryFiles:
 
 
 @pytest.mark.parametrize("project", [clean, existing])
-def test_a_second_run_changes_nothing(project: object) -> None:
-    assert callable(project)
-    files: MemoryFiles = project()
+def test_a_second_run_changes_nothing(project: Callable[[], MemoryFiles]) -> None:
+    files = project()
     run(files, *DEFAULTS)
     after_first = dict(files.files)
     assert kinds(run(files)) == {}
@@ -119,9 +120,8 @@ def test_a_second_run_changes_nothing(project: object) -> None:
 
 
 @pytest.mark.parametrize("project", [clean, existing])
-def test_the_workflows_are_written(project: object) -> None:
-    assert callable(project)
-    files: MemoryFiles = project()
+def test_the_workflows_are_written(project: Callable[[], MemoryFiles]) -> None:
+    files = project()
     run(files, *DEFAULTS)
     assert set(files.files) >= WORKFLOWS
 

@@ -140,6 +140,32 @@ PYRIGHTS = {
     "pyright": "https://microsoft.github.io/pyright/#/configuration?id=type-check-diagnostics-settings",
     "basedpyright": "https://docs.basedpyright.com/latest/configuration/config-files/#diagnostic-settings-defaults",
 }
+# mypy documents its optional checks on a second page
+MYPY_OPTIONAL = {
+    "type-arg",
+    "no-untyped-def",
+    "redundant-cast",
+    "redundant-self",
+    "comparison-overlap",
+    "no-untyped-call",
+    "no-any-return",
+    "no-any-unimported",
+    "unreachable",
+    "deprecated",
+    "redundant-expr",
+    "possibly-undefined",
+    "truthy-bool",
+    "truthy-iterable",
+    "ignore-without-code",
+    "unused-awaitable",
+    "unused-ignore",
+    "explicit-override",
+    "mutable-override",
+    "unimported-reveal",
+    "explicit-any",
+    "exhaustive-match",
+    "untyped-decorator",
+}
 BLACK = "https://black.readthedocs.io/en/stable/the_black_code_style/current_style.html"
 
 
@@ -192,7 +218,8 @@ def read_rules(lint: Path) -> list[Rule]:
             if line.startswith("{"):
                 d = json.loads(line)
                 code = d.get("code") or "error"
-                url = f"https://mypy.readthedocs.io/en/stable/_refs.html#code-{code}"
+                page = "error_code_list2" if code in MYPY_OPTIONAL else "error_code_list"
+                url = f"https://mypy.readthedocs.io/en/stable/{page}.html#code-{code}"
                 add("mypy", code, url, relative(d["file"]), d["line"])
     for tool, docs in PYRIGHTS.items():
         if (lint / f"{tool}.json").exists():
