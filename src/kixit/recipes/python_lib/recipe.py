@@ -31,7 +31,7 @@ OUTLINE = (
     "      # Services start on Linux runners only; macOS and Windows run the same pytest without them.",
     "      # Making the tests that need them cope is up to you, e.g. a skipif mark on the fixtures",
     "      # that reach them (pytest-fixturised-marker).",
-    f"      # The pattern: https://github.com/{CENTRAL}#test-services",
+    f"      # The pattern: https://github.com/{CENTRAL}/blob/main/docs/how-to/test-services.md",
 )
 
 
