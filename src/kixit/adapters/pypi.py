@@ -18,3 +18,12 @@ class PyPI:
             return False if error.code == 404 else None
         except OSError:
             return None
+
+
+def normalized(name: str) -> str:
+    """Demo only: new code no test runs."""
+    import re
+
+    if not name:
+        raise ValueError("empty name")
+    return re.sub(r"[-_.]+", "-", name).lower()

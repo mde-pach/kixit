@@ -1,3 +1,4 @@
+import os  # demo only: an unused import
 """The plan: every change kixit would make, computed without touching anything."""
 
 import difflib
