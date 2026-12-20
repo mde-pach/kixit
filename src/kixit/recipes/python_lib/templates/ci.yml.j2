@@ -33,6 +33,12 @@ jobs:
     uses: [[ central ]]/.github/workflows/python-build.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
+  report:
+    if: ${{ !cancelled() }}
+    needs: [checks, build]
+    uses: [[ central ]]/.github/workflows/python-report.yml@[[ pin ]] # v[[ version ]]
+    permissions: {contents: read, actions: read}
+
   gate:
     if: always()
     needs: [checks, build]

@@ -1,0 +1,257 @@
+"""The CI report written by .github/actions/report/report.py, from the files a run leaves."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from pytest import MonkeyPatch
+
+SCRIPT = Path(__file__).parents[1] / ".github/actions/report/report.py"
+REPO = "https://github.com/acme/svclib"
+
+
+def load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("report", SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["report"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+report = load()
+
+FAILING_SUITE = """
+def test_utf8_paths():
+    assert "cafe\\u0301" == "café"
+
+def test_help_width():
+    width = 79
+    assert width <= 72
+
+def test_ok():
+    pass
+"""
+PASSING_SUITE = """
+def test_utf8_paths():
+    pass
+
+def test_help_width():
+    pass
+
+def test_ok():
+    pass
+"""
+
+
+def junit(tmp: Path, suite: str) -> str:
+    """Real pytest JUnit XML for `suite`, run from a project root like CI does."""
+    (tmp / "tests").mkdir(parents=True, exist_ok=True)
+    (tmp / "tests/test_io.py").write_text(suite)
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml=j.xml", "tests"],
+        cwd=tmp,
+        capture_output=True,
+        check=False,
+    )
+    return (tmp / "j.xml").read_text()
+
+
+def job(python: str, system: str, ok: bool) -> dict[str, str | None]:
+    return {
+        "name": f"checks / tests ({python}, {system})",
+        "conclusion": "success" if ok else "failure",
+        "html_url": f"{REPO}/actions/runs/7/job/{python}{system}",
+    }
+
+
+def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool, base: bool = True) -> Path:
+    run = tmp_path / ".report"
+    data = run / "data"
+    red = {("3.13", "macos"), ("3.14", "macos")} if failing else set()
+    cells = [(py, os_) for py in ("3.13", "3.14") for os_ in ("linux", "macos", "windows")]
+    jobs: list[dict[str, str | None]] = [job(py, os_, (py, os_) not in red) for py, os_ in cells]
+    jobs += [
+        {"name": "checks / lint", "conclusion": ("failure" if failing else "success"), "html_url": "lint"},
+        {"name": "build / build", "conclusion": "success", "html_url": f"{REPO}/build"},
+        {"name": "gate", "conclusion": None, "html_url": f"{REPO}/gate"},
+    ]
+    run.mkdir()
+    (run / "jobs.jsonl").write_text("\n".join(json.dumps(j) for j in jobs))
+    (run / "run.json").write_text(
+        json.dumps({"name": "ci", "run_number": 42, "html_url": f"{REPO}/actions/runs/7"})
+    )
+    sources = tmp_path / "suites"
+    red_xml = junit(sources / "red", FAILING_SUITE)
+    green_xml = junit(sources / "green", PASSING_SUITE)
+    for py in ("3.13", "3.14"):
+        for os_ in ("linux", "macos", "windows"):
+            cell = data / f"report-tests-{py}-{os_}"
+            cell.mkdir(parents=True)
+            (cell / "junit.xml").write_text(red_xml if (py, os_) in red else green_xml)
+    (data / "report-tests-3.14-linux/coverage.json").write_text(
+        json.dumps(
+            {
+                "totals": {"percent_covered": 91.24},
+                "files": {
+                    "src/svclib/io.py": {
+                        "executed_lines": [1, 2, 40, 41, 42, 47],
+                        "missing_lines": [48, 49, 51],
+                    }
+                },
+            }
+        )
+    )
+    lint = data / "report-lint"
+    lint.mkdir()
+    ruff = [
+        {
+            "code": "E501",
+            "filename": str(tmp_path / "src/svclib/io.py"),
+            "location": {"row": 42, "column": 111},
+            "url": "https://docs.astral.sh/ruff/rules/line-too-long",
+        }
+    ] * (9 if failing else 0)
+    (lint / "ruff.json").write_text(json.dumps(ruff))
+    (lint / "format.json").write_text("[]")
+    (lint / "ty.json").write_text("[]")
+    (run / "changes.diff").write_text(
+        "diff --git a/src/svclib/io.py b/src/svclib/io.py\n--- a/src/svclib/io.py\n+++ b/src/svclib/io.py\n"
+        "@@ -40,0 +41,11 @@ def read():\n"
+    )
+    if base:
+        (run / "base").mkdir()
+        (run / "base/summary.json").write_text(
+            json.dumps({"sha": "3f2a1bc9" * 5, "tests": 2, "coverage": 91.6, "lint": 0, "seconds": 0})
+        )
+    (run / "dist").mkdir()
+    (run / "dist/svclib-1.4.0-py3-none-any.whl").write_bytes(b"x" * 31_000)
+    (data / "report-section-bench").mkdir()
+    (data / "report-section-bench/bench.md").write_text("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
+    (tmp_path / "pyproject.toml").write_text("[tool.coverage.report]\nfail_under = 85\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/svclib")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("BASE_BRANCH", "main")
+    monkeypatch.setenv("HEAD_SHA", "ae51d82" + "0" * 33)
+    return run
+
+
+def rendered(run: Path) -> str:
+    text: str = report.render(report.read(run))
+    return text
+
+
+def test_a_failing_run_says_what_failed_first(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert text.startswith("## ❌ Not ready to merge: lint and 2 of 6 test cells failed\n")
+    assert "compared with main [`3f2a1bc`]" in text
+
+
+def test_chips_are_coloured_and_compared_with_the_base(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert "<kbd>🔴 3 tests (+1)</kbd>" in text
+    # down from 91.6 but above fail_under = 85
+    assert "<kbd>🟠 coverage 91.2 % (\u22120.4)</kbd>" in text
+    assert "<kbd>🔴 9 lint (+9)</kbd>" in text
+
+
+def test_each_python_has_its_own_line_of_linked_systems(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    line = next(x for x in text.splitlines() if x.startswith("<kbd>🐍 3.13</kbd>"))
+    assert f"[<kbd>🟢 Linux</kbd>]({REPO}/actions/runs/7/job/3.13linux)" in line
+    assert f"[<kbd>🔴 macOS</kbd>]({REPO}/actions/runs/7/job/3.13macos)" in line
+    assert "<kbd>🐍 3.14</kbd>" not in line
+
+
+def test_failing_tests_show_expected_and_got_with_links(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert "#### Tests · 2 failed on 2 of 6 cells" in text
+    row = next(x for x in text.splitlines() if "test_utf8_paths" in x)
+    assert "`'café'`" in row.replace("caf\\xe9", "café")
+    assert f"{REPO}/blob/ae51d82{'0' * 33}/tests/test_io.py#L3" in row
+    assert f"[3.13 macOS]({REPO}/actions/runs/7/job/3.13macos)<br>[3.14 macOS]" in row
+    width = next(x for x in text.splitlines() if "test_help_width" in x)
+    assert "| `<= 72` | `79` |" in width
+
+
+def test_lint_rules_link_to_their_docs_and_first_place(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert "> - **ruff** 9 issues: `E501` \u00d79" in text
+    assert "> - **ty** clean" in text
+    assert "[`E501`](https://docs.astral.sh/ruff/rules/line-too-long) <sub>ruff</sub> | 9 |" in text
+    assert "[`src/svclib/io.py:42`]" in text
+
+
+def test_coverage_lists_uncovered_new_lines(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert "> [!WARNING]\n> #### Coverage · 91.2 %, down but above the limit" in text
+    # lines 41-51 were added; 41, 42, 47 run, 48, 49, 51 don't
+    assert "**3 of 6** new lines covered" in text
+    assert (
+        f"| `src/svclib/io.py` | [`48\u201349`]({REPO}/blob/ae51d82{'0' * 33}/src/svclib/io.py#L48-L49)"
+        in text
+    )
+
+
+def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=True))
+    assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
+
+
+def test_a_green_run_is_ready_to_merge(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=False))
+    assert text.startswith("## ✅ Ready to merge\n")
+    assert "[!CAUTION]" not in text
+    assert "#### Tests · all passed on 6 cells" in text
+    assert "- **Lint** ruff, ruff format and ty clean" in text
+    assert "[`svclib-1.4.0-py3-none-any.whl`]" in text
+
+
+def test_without_a_base_run_nothing_is_compared(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    text = rendered(given_run(tmp_path, monkeypatch, failing=False, base=False))
+    assert "nothing on main to compare with yet" in text
+    assert "<kbd>🟢 3 tests</kbd>" in text
+
+
+def test_the_summary_saved_for_the_next_run(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    monkeypatch.setenv("REPORT_DIR", str(run))
+    monkeypatch.setattr(sys, "stdout", open(tmp_path / "out.md", "w"))  # noqa: SIM115
+    report.main()
+    sys.stdout.close()
+    saved = json.loads((run / "summary.json").read_text())
+    assert saved == {"sha": "ae51d82" + "0" * 33, "tests": 3, "coverage": 91.2, "lint": 9, "seconds": 0}
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("AssertionError: assert 'a' == 'b'\n  - b\n  + a", ("'b'", "'a'")),
+        ("assert 79 <= 72", ("<= 72", "79")),
+        ("assert 'x' not in ['x']", ("not in ['x']", "'x'")),
+        ("ValueError: boom", None),
+        ("assert False", None),
+    ],
+)
+def test_comparisons_are_split_into_expected_and_got(message: str, expected: tuple[str, str] | None) -> None:
+    assert report.split_assert(message) == expected
+
+
+def test_junit_from_windows_runners_has_forward_slash_paths(tmp_path: Path) -> None:
+    cell = tmp_path / "report-tests-3.13-windows"
+    cell.mkdir()
+    (cell / "junit.xml").write_text(
+        textwrap.dedent("""\
+        <testsuites><testsuite><testcase classname="tests.test_io" name="test_a">
+        <failure message="assert 1 == 2">tests\\test_io.py:7: AssertionError</failure>
+        </testcase></testsuite></testsuites>""")
+    )
+    tests = report.read_tests(tmp_path, {})
+    assert (tests.failures[0].path, tests.failures[0].line) == ("tests/test_io.py", 7)

@@ -1,0 +1,577 @@
+"""Render the CI report as Markdown from the files the run's jobs left in $REPORT_DIR.
+
+Layout of $REPORT_DIR (python-report.yml fills it):
+  run.json, jobs.jsonl       the run and its jobs, from the GitHub API
+  data/report-lint/          ruff.json, format.json (ruff --output-format=json), ty.json (gitlab)
+  data/report-tests-<py>-<os>/  junit.xml, and coverage.json on one cell
+  data/report-section-*/     *.md written by the project's own jobs, added as they are
+  dist/                      the built distributions
+  base/summary.json          what the last green run on the base branch saved
+  changes.diff               `git diff --unified=0` of this change
+It writes the Markdown to stdout and this run's summary.json to $REPORT_DIR.
+"""
+
+import json
+import os
+import re
+import sys
+import tomllib
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+Level = Literal["green", "orange", "red"]
+DOT: dict[Level, str] = {"green": "🟢", "orange": "🟠", "red": "🔴"}
+SYSTEMS = {"linux": "Linux", "macos": "macOS", "windows": "Windows"}
+ROWS = 20
+CELL_JOB = re.compile(r"tests \((3\.\d+t?), (linux|macos|windows)\)$")
+CELL_DIR = re.compile(r"report-tests-(3\.\d+t?)-(linux|macos|windows)$")
+OPS = ("==", "!=", "<=", ">=", "<", ">", "not in", "in", "is not", "is")
+WHERE = re.compile(r"^(.+?\.py):(\d+): ")
+HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+
+
+@dataclass
+class Cell:
+    python: str
+    system: str
+    ok: bool
+    url: str
+    reported: bool = False
+
+    @property
+    def label(self) -> str:
+        return f"{self.python} {SYSTEMS[self.system]}"
+
+
+@dataclass
+class Failure:
+    name: str
+    path: str
+    line: int
+    message: str
+    cells: list[Cell] = field(default_factory=list)
+
+
+@dataclass
+class Rule:
+    tool: str
+    code: str
+    url: str
+    count: int
+    path: str
+    line: int
+
+
+@dataclass
+class Tests:
+    passed: int = 0
+    failed: int = 0
+    skipped: int = 0
+    failures: list[Failure] = field(default_factory=list)
+
+    @property
+    def total(self) -> int:
+        return self.passed + self.failed + self.skipped
+
+
+@dataclass
+class Coverage:
+    percent: float
+    limit: float | None
+    new_lines: int
+    new_covered: int
+    uncovered: list[tuple[str, int, int]]
+
+
+@dataclass
+class Report:
+    repo: str
+    sha: str
+    run: dict[str, Any]
+    pull_request: bool
+    base_branch: str
+    cells: list[Cell]
+    lint_url: str
+    rules: list[Rule]
+    tests: Tests
+    coverage: Coverage | None
+    build_ok: bool | None
+    build_url: str
+    dist: list[tuple[str, int]]
+    failed_jobs: list[tuple[str, str]]
+    sections: list[str]
+    base: dict[str, Any] | None
+    seconds: int
+
+    @property
+    def lint(self) -> int:
+        return sum(r.count for r in self.rules)
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "sha": self.sha,
+            "tests": self.tests.total,
+            "coverage": self.coverage.percent if self.coverage else None,
+            "lint": self.lint,
+            "seconds": self.seconds,
+        }
+
+
+# reading
+
+
+def read_jobs(directory: Path) -> list[dict[str, Any]]:
+    path = directory / "jobs.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def relative(path: str) -> str:
+    workspace = os.environ.get("GITHUB_WORKSPACE", os.getcwd())
+    return os.path.relpath(path, workspace) if os.path.isabs(path) else path
+
+
+def read_rules(lint: Path) -> list[Rule]:
+    rules: dict[tuple[str, str], Rule] = {}
+
+    def add(tool: str, code: str, url: str, path: str, line: int) -> None:
+        rule = rules.setdefault((tool, code), Rule(tool, code, url, 0, path, line))
+        rule.count += 1
+
+    for name in ("ruff.json", "format.json"):
+        if (lint / name).exists():
+            for d in json.loads((lint / name).read_text() or "[]"):
+                code = d.get("code") or "syntax-error"
+                url = d.get("url") or "https://docs.astral.sh/ruff/formatter/"
+                add(
+                    "ruff format" if code == "unformatted" else "ruff",
+                    code,
+                    url,
+                    relative(d["filename"]),
+                    d["location"]["row"],
+                )
+    if (lint / "ty.json").exists():
+        for d in json.loads((lint / "ty.json").read_text() or "[]"):
+            code = d["check_name"]
+            url = f"https://docs.astral.sh/ty/reference/rules/#{code}"
+            add("ty", code, url, d["location"]["path"], d["location"]["positions"]["begin"]["line"])
+    return sorted(rules.values(), key=lambda r: (-r.count, r.code))
+
+
+def split_assert(message: str) -> tuple[str, str] | None:
+    """`assert got <op> expected` → (expected, got); None when the message isn't a plain comparison."""
+    first = message.splitlines()[0].removeprefix("AssertionError: ") if message else ""
+    if not first.startswith("assert "):
+        return None
+    body = first.removeprefix("assert ")
+    for op in OPS:
+        if f" {op} " in body:
+            got, expected = body.split(f" {op} ", 1)
+            return (expected if op == "==" else f"{op} {expected}"), got
+    return None
+
+
+def read_tests(data: Path, cells: dict[tuple[str, str], Cell]) -> Tests:
+    status: dict[str, str] = {}
+    failures: dict[str, Failure] = {}
+    for directory in sorted(data.glob("report-tests-*")):
+        match = CELL_DIR.match(directory.name)
+        if not match or not (directory / "junit.xml").exists():
+            continue
+        cell = cells.setdefault((match[1], match[2]), Cell(match[1], match[2], True, ""))
+        cell.reported = True
+        for case in ET.parse(directory / "junit.xml").iter("testcase"):
+            key = f"{case.get('classname', '')}::{case.get('name', '')}"
+            problem = case.find("failure")
+            if problem is None:
+                problem = case.find("error")
+            if problem is not None:
+                status[key] = "failed"
+                if key not in failures:
+                    where = [
+                        WHERE.match(line.replace("\\", "/")) for line in (problem.text or "").splitlines()
+                    ]
+                    found = next((m for m in reversed(where) if m), None)
+                    failures[key] = Failure(
+                        case.get("name", ""),
+                        found[1] if found else "",
+                        int(found[2]) if found else 0,
+                        problem.get("message", "") or (problem.text or "").strip(),
+                    )
+                failures[key].cells.append(cell)
+            elif case.find("skipped") is not None:
+                status.setdefault(key, "skipped")
+            elif status.get(key) != "failed":
+                status[key] = "passed"
+    values = list(status.values())
+    return Tests(
+        values.count("passed"), values.count("failed"), values.count("skipped"), list(failures.values())
+    )
+
+
+def added_lines(diff: str) -> dict[str, set[int]]:
+    lines: dict[str, set[int]] = {}
+    current: set[int] | None = None
+    for text in diff.splitlines():
+        if text.startswith("+++ "):
+            current = lines.setdefault(text[6:], set()) if text.startswith("+++ b/") else None
+        elif current is not None and (match := HUNK.match(text)):
+            start, count = int(match[1]), int(match[2] if match[2] is not None else 1)
+            current.update(range(start, start + count))
+    return lines
+
+
+def ranges(numbers: list[int]) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for n in sorted(numbers):
+        if spans and n == spans[-1][1] + 1:
+            spans[-1] = (spans[-1][0], n)
+        else:
+            spans.append((n, n))
+    return spans
+
+
+def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
+    found = sorted(data.glob("report-tests-*/coverage.json"))
+    if not found:
+        return None
+    report = json.loads(found[0].read_text())
+    limit = None
+    if pyproject.exists():
+        settings = tomllib.loads(pyproject.read_text()).get("tool", {}).get("coverage", {}).get("report", {})
+        limit = settings.get("fail_under")
+    new = covered = 0
+    uncovered: list[tuple[str, int, int]] = []
+    changed = added_lines(diff)
+    for path, info in report["files"].items():
+        executed, missing = set(info["executed_lines"]), set(info["missing_lines"])
+        added = changed.get(path.replace("\\", "/"), set())
+        new += len(added & (executed | missing))
+        covered += len(added & executed)
+        uncovered += [(path, a, b) for a, b in ranges(sorted(added & missing))]
+    return Coverage(round(report["totals"]["percent_covered"], 1), limit, new, covered, uncovered)
+
+
+def read(directory: Path) -> Report:
+    env = os.environ
+    repo = f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/{env.get('GITHUB_REPOSITORY', '')}"
+    run = json.loads((directory / "run.json").read_text()) if (directory / "run.json").exists() else {}
+    cells: dict[tuple[str, str], Cell] = {}
+    lint_url = build_url = ""
+    build_ok: bool | None = None
+    failed: list[tuple[str, str]] = []
+    for job in read_jobs(directory):
+        name, url, ok = job["name"], job.get("html_url", ""), job.get("conclusion") in ("success", "skipped")
+        if match := CELL_JOB.search(name):
+            cells[(match[1], match[2])] = Cell(match[1], match[2], ok, url)
+        elif name.endswith("lint"):
+            lint_url = url
+            if not ok:
+                failed.append(("lint", url))
+        elif name.endswith("/ build") or name == "build":
+            build_url, build_ok = url, ok
+        elif not ok and job.get("conclusion") and not name.endswith("report") and name != "gate":
+            failed.append((name, url))
+    data = directory / "data"
+    tests = read_tests(data, cells)
+    diff = (directory / "changes.diff").read_text() if (directory / "changes.diff").exists() else ""
+    base_file = directory / "base" / "summary.json"
+    started = run.get("run_started_at")
+    seconds = int((datetime.now(UTC) - datetime.fromisoformat(started)).total_seconds()) if started else 0
+    return Report(
+        repo=repo,
+        sha=env.get("HEAD_SHA") or env.get("GITHUB_SHA", ""),
+        run=run,
+        pull_request=env.get("GITHUB_EVENT_NAME") == "pull_request",
+        base_branch=env.get("BASE_BRANCH", ""),
+        cells=sorted(
+            cells.values(),
+            key=lambda c: (int(c.python.split(".")[1].rstrip("t")), list(SYSTEMS).index(c.system)),
+        ),
+        lint_url=lint_url,
+        rules=read_rules(data / "report-lint"),
+        tests=tests,
+        coverage=read_coverage(data, diff, Path("pyproject.toml")),
+        build_ok=build_ok,
+        build_url=build_url,
+        dist=sorted((p.name, p.stat().st_size) for p in (directory / "dist").glob("*") if p.is_file()),
+        failed_jobs=failed,
+        sections=[p.read_text().strip() for p in sorted(data.glob("report-section-*/*.md"))],
+        base=json.loads(base_file.read_text()) if base_file.exists() else None,
+        seconds=seconds,
+    )
+
+
+# writing
+
+
+def code(text: str) -> str:
+    text = text.replace("|", "\\|").replace("\n", " ")
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
+def chip(level: Level, text: str) -> str:
+    return f"<kbd>{DOT[level]} {text}</kbd>"
+
+
+def sign(n: float) -> str:
+    n = round(n, 1)
+    shown = int(n) if n == int(n) else n
+    return f"+{shown}" if n > 0 else f"\u2212{-shown}" if n < 0 else "±0"
+
+
+def duration(seconds: int) -> str:
+    return f"{seconds // 60}m {seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
+
+
+def quote(text: str) -> str:
+    return "\n".join(f"> {line}" if line else ">" for line in text.splitlines())
+
+
+def dropdown(title: str, body: str) -> str:
+    return f"<details><summary>{title}</summary>\n\n{body}\n\n</details>"
+
+
+def link(r: Report, path: str, a: int, b: int = 0, *, lines_only: bool = False) -> str:
+    span = f"#L{a}-L{b}" if b and b != a else f"#L{a}" if a else ""
+    lines = f"{a}" + (f"\u2013{b}" if b and b != a else "")
+    shown = (lines if lines_only else f"{path}:{lines}") if a else path
+    return f"[{code(shown)}]({r.repo}/blob/{r.sha}/{path}{span})"
+
+
+def more(rows: int) -> str:
+    return f"\n\n<sub>and {rows - ROWS} more</sub>" if rows > ROWS else ""
+
+
+def delta(r: Report, key: str, now: float | None) -> str:
+    if r.base is None or now is None or r.base.get(key) is None:
+        return ""
+    return f" ({sign(now - r.base[key])})"
+
+
+def coverage_level(c: Coverage, r: Report) -> Level:
+    if c.limit is not None and c.percent < c.limit:
+        return "red"
+    if r.base and r.base.get("coverage") is not None and c.percent < r.base["coverage"]:
+        return "orange"
+    return "green"
+
+
+def red_cells(r: Report) -> list[Cell]:
+    return [c for c in r.cells if not c.ok]
+
+
+def verdict(r: Report) -> str:
+    problems = [name for name, _ in r.failed_jobs]
+    if r.rules and "lint" not in problems:
+        problems.insert(0, "lint")
+    if red := red_cells(r):
+        problems.append(f"{len(red)} of {len(r.cells)} test cells")
+    if r.build_ok is False:
+        problems.append("build")
+    if not problems:
+        return "✅ Ready to merge" if r.pull_request else "✅ All checks passed"
+    head = "Not ready to merge" if r.pull_request else "Checks failed"
+    return f"❌ {head}: {' and '.join(problems)} failed"
+
+
+def header(r: Report) -> str:
+    run_url = r.run.get("html_url", "")
+    title = f"{r.run.get('name', 'ci')} #{r.run.get('run_number', '')}".strip()
+    against = (
+        f" compared with {r.base_branch} [{code(r.base['sha'][:7])}]({r.repo}/commit/{r.base['sha']})"
+        if r.base
+        else f" · nothing on {r.base_branch} to compare with yet"
+        if r.base_branch
+        else ""
+    )
+    commit = f"[{code(r.sha[:7])}]({r.repo}/commit/{r.sha})"
+    line = f"<sub>{title} · {commit}{against} · [workflow run]({run_url})</sub>"
+    chips = [
+        chip(
+            "red" if r.tests.failed or red_cells(r) else "green",
+            f"{r.tests.total} tests{delta(r, 'tests', r.tests.total)}",
+        )
+    ]
+    if r.coverage:
+        level = coverage_level(r.coverage, r)
+        chips.append(
+            chip(level, f"coverage {r.coverage.percent} %{delta(r, 'coverage', r.coverage.percent)}")
+        )
+    chips.append(chip("red" if r.rules else "green", f"{r.lint} lint{delta(r, 'lint', r.lint)}"))
+    slower = r.base is not None and r.base.get("seconds") and r.seconds > 1.2 * r.base["seconds"]
+    shift = f" ({sign(r.seconds - r.base['seconds'])}s)" if r.base and r.base.get("seconds") else ""
+    chips.append(chip("orange" if slower else "green", f"{duration(r.seconds)}{shift}"))
+    pythons: dict[str, list[Cell]] = {}
+    for cell in r.cells:
+        pythons.setdefault(cell.python, []).append(cell)
+    rows = [
+        f"<kbd>🐍 {py}</kbd> "
+        + " ".join(
+            f"[{chip('green' if c.ok else 'red', SYSTEMS[c.system])}]({c.url})"
+            if c.url
+            else chip("green" if c.ok else "red", SYSTEMS[c.system])
+            for c in cells
+        )
+        for py, cells in pythons.items()
+    ]
+    return f"## {verdict(r)}\n{line}\n\n{' '.join(chips)}\n\n" + "<br>\n".join(rows)
+
+
+def lint_card(r: Report) -> str:
+    tools = {"ruff": 0, "ruff format": 0, "ty": 0}
+    for rule in r.rules:
+        tools[rule.tool] += rule.count
+    new = (
+        f", {sign(r.lint - r.base['lint'])} compared with {r.base_branch}"
+        if r.base and r.base.get("lint") is not None
+        else ""
+    )
+    bullets = []
+    for tool, count in tools.items():
+        codes = ", ".join(
+            f"{code(x.code)} \u00d7{x.count}" for x in r.rules if x.tool == tool and tool != "ruff format"
+        )
+        what = (
+            f"{count} files to reformat"
+            if tool == "ruff format"
+            else f"{count} issues" + (f": {codes}" if codes else "")
+        )
+        bullets.append(f"- **{tool}** {what if count else 'clean'}")
+    table = "| Rule | Count | First at |\n|---|--:|---|\n" + "\n".join(
+        f"| [{code(x.code)}]({x.url}) <sub>{x.tool}</sub> | {x.count} | {link(r, x.path, x.line)} |"
+        for x in r.rules[:ROWS]
+    )
+    inline = (
+        "\n\n<sub>The first 10 of each tool are also shown inline on the Files tab</sub>"
+        if r.pull_request
+        else ""
+    )
+    title = (
+        f"#### [Lint]({r.lint_url}) · {r.lint} issues{new}"
+        if r.lint_url
+        else f"#### Lint · {r.lint} issues{new}"
+    )
+    return quote(
+        f"[!CAUTION]\n{title}\n"
+        + "\n".join(bullets)
+        + "\n\n"
+        + dropdown("Issues by rule", table + more(len(r.rules)) + inline)
+    )
+
+
+def failure_row(r: Report, f: Failure) -> str:
+    parsed = split_assert(f.message)
+    expected, got = parsed if parsed else ("", f.message.splitlines()[0][:160] if f.message else "")
+    name = (
+        f"[{code(f.name)}]({r.repo}/blob/{r.sha}/{f.path}#L{f.line})<br><sub>{link(r, f.path, f.line)}</sub>"
+        if f.path
+        else code(f.name)
+    )
+    cells = "<br>".join(f"[{c.label}]({c.url})" if c.url else c.label for c in f.cells)
+    return f"| {name} | {code(expected) if expected else '—'} | {code(got) if got else '—'} | {cells} |"
+
+
+def tests_card(r: Report) -> str:
+    t, red = r.tests, red_cells(r)
+    compared = (
+        f"\n- **{sign(t.total - r.base['tests'])}** tests compared with {r.base_branch}"
+        if r.base and r.base.get("tests") is not None
+        else ""
+    )
+    silent = [c for c in red if not c.reported]
+    crashed = "".join(f"\n- [{c.label}]({c.url}) failed before pytest reported" for c in silent)
+    counts = f"- **{t.passed}** passed · **{t.skipped}** skipped{compared}{crashed}"
+    if not t.failed and not red:
+        return quote(f"[!TIP]\n#### Tests · all passed on {len(r.cells)} cells\n{counts}")
+    table = "| Test | Expected | Got | Failed on |\n|---|---|---|---|\n" + "\n".join(
+        failure_row(r, f) for f in t.failures[:ROWS]
+    )
+    details = (
+        "\n\n" + dropdown(f"{len(t.failures)} failing tests", table + more(len(t.failures)))
+        if t.failures
+        else ""
+    )
+    return quote(
+        f"[!CAUTION]\n#### Tests · {t.failed} failed on {len(red)} of {len(r.cells)} cells\n{counts}{details}"
+    )
+
+
+def coverage_card(r: Report, c: Coverage) -> str:
+    level = coverage_level(c, r)
+    kind = {"green": "TIP", "orange": "WARNING", "red": "CAUTION"}[level]
+    state = {
+        "green": "",
+        "orange": ", down but above the limit" if c.limit else ", down",
+        "red": ", below the limit",
+    }[level]
+    bullets = []
+    if r.base and r.base.get("coverage") is not None:
+        bullets.append(
+            f"- **{sign(c.percent - r.base['coverage'])}** compared with {r.base_branch}"
+            + (f" · limit {c.limit} %" if c.limit else "")
+        )
+    elif c.limit:
+        bullets.append(f"- limit {c.limit} %")
+    if c.new_lines:
+        bullets.append(f"- **{c.new_covered} of {c.new_lines}** new lines covered")
+    table = "| File | Lines |\n|---|---|\n" + "\n".join(
+        f"| {code(p)} | {link(r, p, a, b, lines_only=True)} |" for p, a, b in c.uncovered[:ROWS]
+    )
+    details = "\n\n" + dropdown("Uncovered new lines", table + more(len(c.uncovered))) if c.uncovered else ""
+    return quote(f"[!{kind}]\n#### Coverage · {c.percent} %{state}\n" + "\n".join(bullets) + details)
+
+
+def size(n: int) -> str:
+    return f"{n / 1024:.0f} kB" if n >= 1024 else f"{n} B"
+
+
+def rest_card(r: Report) -> str:
+    lines = [] if r.rules else ["- **Lint** ruff, ruff format and ty clean"]
+    files = " · ".join(
+        f"[{code(name)}]({r.run.get('html_url', '')}#artifacts) <sub>{size(n)}</sub>" for name, n in r.dist
+    )
+    if r.build_ok is False:
+        return quote(f"[!CAUTION]\n#### [Build]({r.build_url}) failed")
+    if r.build_ok is not None:
+        lines.append(f"- **Build** {files}" if files else "- **Build** passed")
+    if not lines:
+        return ""
+    title = "Lint and build" if not r.rules and r.build_ok is not None else "Lint" if not r.rules else "Build"
+    return quote(f"[!TIP]\n#### {title}\n" + "\n".join(lines))
+
+
+def other_card(r: Report) -> str:
+    others = [(n, u) for n, u in r.failed_jobs if n != "lint"]
+    return (
+        quote("[!CAUTION]\n#### Other jobs failed\n" + "\n".join(f"- [{n}]({u})" for n, u in others))
+        if others
+        else ""
+    )
+
+
+def render(r: Report) -> str:
+    cards = [
+        lint_card(r) if r.rules else "",
+        other_card(r),
+        tests_card(r),
+        coverage_card(r, r.coverage) if r.coverage else "",
+        rest_card(r),
+        *r.sections,
+    ]
+    return "\n\n".join([header(r), *(c for c in cards if c)]) + "\n"
+
+
+def main() -> None:
+    directory = Path(os.environ.get("REPORT_DIR", ".report"))
+    report = read(directory)
+    (directory / "summary.json").write_text(json.dumps(report.summary()))
+    sys.stdout.write(render(report))
+
+
+if __name__ == "__main__":
+    main()
