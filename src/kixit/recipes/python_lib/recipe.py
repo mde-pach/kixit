@@ -10,6 +10,7 @@ import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
 from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
+from kixit.recipes.python_lib import badges
 from kixit.recipes.python_lib import classifiers as cls
 
 CENTRAL = "mde-pach/kixit"
@@ -22,6 +23,7 @@ OWNED = {
     "dependabot": ".github/dependabot.yml",
 }
 COMPILED_BACKENDS = ("maturin", "scikit_build_core", "mesonpy")
+README_FILES = ("README.md",)
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
 INPUTS = ("compose-file", "docker", "services", "setup")
 SERVICE_INPUTS = ("compose-file", "docker", "services")
@@ -120,6 +122,7 @@ class PythonLib:
                 "the section of the released version" if changelog else "from merged PRs",
             )
         )
+        readme = next((r for r in README_FILES if files.read(r) is not None), "")
         compose = next((c for c in COMPOSE_FILES if files.read(c) is not None), "")
         if compose:
             found.append(Finding("Compose file", compose, "", Level.NOTE))
@@ -138,6 +141,8 @@ class PythonLib:
             "changelog": changelog,
             "compose": compose,
             "foreign": foreign,
+            "readme": readme,
+            "readme_text": files.read(readme) if readme else "",
             "on_pypi": on_pypi,
         }
         return Inspection(tuple(found), facts)
@@ -208,7 +213,13 @@ class PythonLib:
 
     # -- render ------------------------------------------------------------------------------
     def render(
-        self, inspection: Inspection, answers: Answers, pin: str, version: str, branch: str
+        self,
+        inspection: Inspection,
+        answers: Answers,
+        pin: str,
+        version: str,
+        branch: str,
+        slug: str | None,
     ) -> dict[str, str | None]:
         facts = inspection.facts
         context = {
@@ -230,6 +241,11 @@ class PythonLib:
             files[path] = _env().get_template(f"{key}.yml.j2").render(context)
         if "oses" in answers.choices and set(answers.choices["oses"]) != set(_strs(facts["oses"])):
             files["pyproject.toml"] = cls.with_oses(str(facts["pyproject"]), answers.choices["oses"])
+        readme = str(facts["readme"])
+        if readme:
+            text = files.get("pyproject.toml") or str(facts["pyproject"])
+            wanted = badges.badges(slug, cls.pythons(cls.classifiers(text)), list(oses))
+            files[readme] = badges.apply(str(facts["readme_text"]), wanted)
         for path in answers.choices.get("remove", ()):
             files[path] = None
         return files
