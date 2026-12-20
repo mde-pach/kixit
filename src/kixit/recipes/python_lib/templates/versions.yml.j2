@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: [[ central ]]/.github/workflows/python-versions.yml@[[ pin ]] # v[[ version ]]
+    uses: [[ central ]]/.github/workflows/python-versions-scan.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
   test:

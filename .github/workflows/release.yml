@@ -1,0 +1,57 @@
+# Push a v* tag on a commit whose CI passed: it builds once, publishes to PyPI with
+# trusted publishing (no token), then creates the GitHub release with the same files.
+name: release
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    permissions: {contents: read}
+
+  prepare:
+    needs: build
+    uses: mde-pach/kixit/.github/workflows/python-release.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    permissions: {contents: read, checks: read}
+    with:
+      version: ${{ needs.build.outputs.version }}
+      changelog: ''
+
+  publish:
+    needs: [build, prepare]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/kixit/${{ needs.build.outputs.version }}/
+    permissions: {id-token: write}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: dist, path: dist}
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    needs: [build, prepare, publish]
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: dist, path: dist}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: notes}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          notes=(--notes-file notes.md)
+          [ -s notes.md ] && [ "$(tr -d '[:space:]' < notes.md)" != "" ] || notes=(--generate-notes)
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" "${notes[@]}" "${flags[@]}"

@@ -1,0 +1,41 @@
+name: ci
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: ['main']
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      pythons:
+        description: JSON list of Python versions to test instead of the classifiers' ones
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.pythons }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    permissions: {contents: read}
+    with:
+      pythons: ${{ inputs.pythons }}
+
+  build:
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    permissions: {contents: read}
+
+  gate:
+    if: always()
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
