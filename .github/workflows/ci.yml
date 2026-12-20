@@ -21,13 +21,13 @@ concurrency:
 
 jobs:
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@db107860cb0e32706c61bed4957279d6c3d944a1 # v0.1.0
     permissions: {contents: read}
     with:
       pythons: ${{ inputs.pythons }}
 
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@f2ebb5ea9c7ba2e90a3db77f9eba0c239e68578b # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@db107860cb0e32706c61bed4957279d6c3d944a1 # v0.1.0
     permissions: {contents: read}
 
   gate:
