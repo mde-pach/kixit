@@ -8,6 +8,11 @@ from typing import Protocol
 class ProjectFiles(Protocol):
     """Files of the project kixit runs in, addressed by POSIX paths relative to its root."""
 
+    @property
+    def name(self) -> str:
+        """The project folder's name."""
+        ...
+
     def read(self, path: str) -> str | None: ...
 
     def write(self, path: str, text: str) -> None: ...

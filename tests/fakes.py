@@ -9,6 +9,7 @@ from kixit.core.ports import Choice, Repository
 class MemoryFiles:
     def __init__(self, files: dict[str, str] | None = None) -> None:
         self.files = dict(files or {})
+        self.name = "My Project"
 
     def read(self, path: str) -> str | None:
         return self.files.get(path)

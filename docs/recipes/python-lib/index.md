@@ -20,7 +20,10 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 
 ## Requirements
 
-- A `pyproject.toml` with a `[project]` name and `Programming Language :: Python :: 3.x` classifiers.
+- Project metadata in `[project]`, or none yet. Metadata kept somewhere else (Poetry, Flit, `setup.py`,
+  `setup.cfg`) is refused, with what to do: for Poetry, `uvx migrate-to-uv` moves it to `[project]`.
+- A single package when there is no `[project]` yet. The root of a uv workspace is refused: run kixit in
+  the library's own folder.
 - A pure-Python build backend: maturin, scikit-build-core and meson-python are refused.
 - For repository settings: a GitHub login (`gh auth login`, or `GH_TOKEN` / `GITHUB_TOKEN`).
 
@@ -40,6 +43,8 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 
 | Question | Written as |
 |---|---|
+| Name of the library, asked when `[project]` doesn't give one (default: the package's or folder's name) | `name` in `pyproject.toml`, and `version = "0.1.0"` when there is none |
+| Python versions the library supports, asked when no classifier says (default: every released version `requires-python` allows, or without it the versions CPython still supports) | classifiers in `pyproject.toml` |
 | Systems the library supports, asked when no `Operating System` classifier says | classifiers in `pyproject.toml` |
 | A compose file to start before the tests | `compose-file` in `ci.yml` |
 | Containers to start before the tests | `services` in `ci.yml` (JSON: `{name: {image, ports, env, options}}`) |
@@ -57,7 +62,8 @@ Services start on Linux runners only: see [tests that need services](test-servic
 | `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch, `/pr-preview/pr-N/` per pull request. |
 | `.github/workflows/python-versions.yml` | Weekly: tests the newest CPython and, if green, opens a pull request adding its classifier. |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
-| `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The OS classifiers when you pick the systems. Nothing else changes. |
+| `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
+| `src/<name>/`, `README.md`, `.gitignore` | Only without a `[project]` table, and only those missing: what `uv init --lib` creates. |
 | `README.md` | Badges under the title: CI, the Python versions and systems from the classifiers, the license. Each run rewrites them, so they follow the classifiers; your other badges and text are left alone. |
 
 Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to a commit.

@@ -7,6 +7,10 @@ class LocalFiles:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
 
+    @property
+    def name(self) -> str:
+        return self.root.name
+
     def _path(self, path: str) -> Path:
         full = (self.root / path).resolve()
         if not full.is_relative_to(self.root):

@@ -20,7 +20,7 @@ from kixit.cli import screens
 from kixit.cli.prompts import Cancelled, Defaults, Interactive
 from kixit.core.plan import Kind, Plan
 from kixit.core.ports import Choice, Pins, Prompter
-from kixit.core.recipe import Recipe
+from kixit.core.recipe import Recipe, RecipeError
 from kixit.recipes import RECIPES
 
 console = Console(highlight=False)
@@ -118,7 +118,7 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
     except Cancelled:
         console.print(screens.problem("Cancelled. Nothing was changed."))
         return 2
-    except (PinError, GitHubError) as error:
+    except (PinError, GitHubError, RecipeError) as error:
         console.print(screens.problem(str(error)))
         return 2
     plan = planned.plan
@@ -162,7 +162,7 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
         return 2
 
     if planned.first_run:
-        for step in recipe.next_steps(inspection, repo.slug if repo else None):
+        for step in recipe.next_steps(inspection, planned.answers, repo.slug if repo else None):
             console.print()
             console.print(screens.next_step(step))
     if plan.file_changes:
