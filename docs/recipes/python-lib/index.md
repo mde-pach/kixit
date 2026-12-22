@@ -59,7 +59,7 @@ Services start on Linux runners only: see [tests that need services](test-servic
 |---|---|
 | `.github/workflows/ci.yml` | On pull requests and pushes to the default branch, four parts: `checks` (lint, types, tests), `build`, `docs`, and `report`. With `mkdocs.yml`, the docs part builds the site, previews each pull request's docs at `/pr-preview/pr-N/` (removed when it closes) and publishes the default branch's at `/main/`; without it, it does nothing. |
 | `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release, and with `mkdocs.yml` puts the site at `/`. |
-| `.github/workflows/upkeep.yml` | Weekly: finds what the library could take in, tests it with `ci.yml`, and opens one pull request. Today: a newer CPython, whose classifier it adds when the tests pass. |
+| `.github/workflows/upkeep.yml` | Weekly, one pull request for what Dependabot doesn't cover (see [the weekly upkeep](#the-weekly-upkeep)). |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
 | `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
 | `src/<name>/`, `README.md`, `.gitignore` | Only without a `[project]` table, and only those missing: what `uv init --lib` creates. |
@@ -80,6 +80,20 @@ Running kixit again rewrites its own lines and keeps these:
 - a part replaced by your own job of the same name, without `uses:`;
 - your own jobs: in `ci.yml` they go before `report`, and the report waits for those you list in
   its `needs`.
+
+## The weekly upkeep
+
+Every Monday `upkeep.yml` opens one pull request, `kixit-upkeep`, or updates the one still open. It
+opens none when there is nothing to change.
+
+| What | Change |
+|---|---|
+| A newer CPython than the classifiers' newest | its classifier, when the library's tests pass on it (tested before the pull request opens) |
+| Vulnerable dependencies (`uv audit`) | `uv.lock` moved to the first version fixing every advisory; requirements in `pyproject.toml` that still allow the vulnerable version get that version as lower bound, their other clauses kept. A library without `uv.lock` gets no lock. |
+| What can't be fixed | listed: no fixed version yet, an upper bound excluding the fix, a project archived or quarantined on the index |
+| The latest kixit | its changes to `pyproject.toml`, `README.md` badges and `dependabot.yml`. A change to the workflow files is described instead: GitHub lets no workflow change them, so run `uvx kixit python-lib` for it. |
+
+The pull request's own CI tests the dependency changes.
 
 ## Repository settings
 

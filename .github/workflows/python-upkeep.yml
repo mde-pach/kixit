@@ -1,6 +1,6 @@
 # Central weekly upkeep, first half: what the library could take in. The library's upkeep.yml then
 # tests what needs testing with its own ci.yml, and python-upkeep-pr opens one PR with the rest.
-#   newer CPython minor versions than the classifiers' newest
+#   newer CPython minor versions than the classifiers' newest, for the library's ci.yml to test
 name: python-upkeep
 on:
   workflow_call:
@@ -12,7 +12,9 @@ on:
         description: highest of them
         value: ${{ jobs.scan.outputs.highest }}
       changes:
-        description: "'true' when there is anything to propose"
+        description: >-
+          'true' when python-upkeep-pr should run. Always, for now: it finds the dependency and kixit
+          changes itself, and opens no PR when there are none
         value: ${{ jobs.scan.outputs.changes }}
 
 permissions: {}
@@ -24,7 +26,7 @@ jobs:
     outputs:
       pythons: ${{ steps.scan.outputs.pythons }}
       highest: ${{ steps.scan.outputs.highest }}
-      changes: ${{ steps.scan.outputs.pythons != '' }}
+      changes: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false, sparse-checkout: pyproject.toml, sparse-checkout-cone-mode: false}
