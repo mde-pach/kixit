@@ -114,6 +114,7 @@ class Report:
     preview_url: str = ""
     docs: str = ""  # build, unchanged, or empty without docs
     docs_failed: str = ""  # the link to the docs job, when it failed
+    api: dict[str, Any] | None = None  # api.py's comparison of the public API
 
     @property
     def lint(self) -> int:
@@ -429,6 +430,9 @@ def read(directory: Path) -> Report:
         preview_url=str(docs_part.get("url") or env.get("PREVIEW_URL", "")),
         docs=str(docs_part.get("state") or env.get("DOCS", "")),
         docs_failed=next((u for n, u in failed if n.startswith("docs /")), ""),
+        api=json.loads((directory / "api.json").read_text(encoding="utf-8"))
+        if (directory / "api.json").exists()
+        else None,
     )
 
 
@@ -660,6 +664,52 @@ def size(n: int) -> str:
     return f"{n / 1024:.0f} kB" if n >= 1024 else f"{n} B"
 
 
+def api_card(r: Report, api: dict[str, Any]) -> str:
+    """What this pull request breaks, and what the next release has to be. Informative: never fails."""
+    if api.get("error"):
+        return quote(f"[!NOTE]\n#### API · couldn't be read\n- {api['error']}")
+    if not api.get("packages"):
+        return ""
+    broken: list[dict[str, str]] = api.get("pr") or []
+    release: dict[str, Any] = api.get("release") or {}
+    title = f"{len(broken)} breaking change{'s' * (len(broken) != 1)}" if broken else "no breaking change"
+    bullets = []
+    if release.get("next"):
+        since = [f"{n} breaking change{'s' * (n != 1)}" for n in [len(release.get("breaks", []))] if n] + [
+            f"{n} addition{'s' * (n != 1)}" for n in [len(release.get("added", []))] if n
+        ]
+        bullets.append(
+            f"- next release: **{release['next']}** ({release['kind']}"
+            + (f": {', '.join(since)}" if since else ": no API change")
+            + f" since {release['tag']})"
+        )
+    elif r.pull_request or broken:
+        bullets.append("- next release: no v* tag yet")
+    details = []
+    if broken:
+        rows = "\n".join(f"- {_breakage(r, b)}" for b in broken[:ROWS]) + more(len(broken))
+        details.append(dropdown("Breaking changes in this pull request", rows))
+    if release.get("breaks") and not r.pull_request:
+        rows = "\n".join(f"- {_breakage(r, b)}" for b in release["breaks"][:ROWS]) + more(
+            len(release["breaks"])
+        )
+        details.append(dropdown(f"Breaking changes since {release['tag']}", rows))
+    if release.get("added"):
+        rows = "\n".join(f"- {code(a)}" for a in release["added"][:ROWS]) + more(len(release["added"]))
+        details.append(dropdown(f"Added since {release['tag']}", rows))
+    kind = "WARNING" if broken else "NOTE"
+    body = "\n".join(bullets) + "".join(f"\n\n{d}" for d in details)
+    if not r.pull_request:
+        title = f"next release {release['next']}" if release.get("next") else "no v* tag yet"
+    return quote(f"[!{kind}]\n#### API · {title}\n{body}".rstrip())
+
+
+def _breakage(r: Report, b: dict[str, str]) -> str:
+    path, _, line = b.get("path", "").partition(":")
+    where = link(r, path, int(line)) if path and line.isdigit() else code(path) if path else ""
+    return f"{where} {b['text']}".strip()
+
+
 def rest_card(r: Report) -> str:
     # a lint job that failed with nothing readable (a tool that didn't start) is listed with the failed jobs
     lint_failed = any(n == "lint" for n, _ in r.failed_jobs)
@@ -734,6 +784,7 @@ def render(r: Report) -> str:
         other_card(r),
         tests_card(r),
         coverage_card(r, r.coverage) if r.coverage else "",
+        api_card(r, r.api) if r.api else "",
         rest_card(r),
         *r.sections,
     ]
