@@ -136,3 +136,35 @@ def test_the_workflows_dont_depend_on_what_the_library_has() -> None:
     run(rich, *DEFAULTS)
     for key in ("ci", "release", "upkeep"):
         assert plain.files[OWNED[key]] == rich.files[OWNED[key]], key
+
+
+def test_lines_reading_jobs_that_are_gone_are_dropped() -> None:
+    # what earlier versions wrote: docs waited for start, the report read start's and preview's outputs
+    files = _written()
+    files.files[CI] = (
+        files.files[CI]
+        .replace("  docs:\n    uses:", "  docs:\n    if: needs.start.outputs.docs == 'build'\n    uses:")
+        .replace(
+            "      needs: ${{ toJSON(needs) }}\n",
+            "      needs: ${{ toJSON(needs) }}\n      preview-url: ${{ needs.preview.outputs.url }}\n",
+        )
+    )
+    run(files)
+    jobs = _jobs(files.files[CI])
+    assert "if" not in jobs["docs"]
+    assert jobs["report"]["with"] == {"needs": "${{ toJSON(needs) }}"}
+
+
+def test_the_release_job_earlier_versions_wrote_in_full_becomes_the_part() -> None:
+    files = _written()
+    release = OWNED["release"]
+    text = files.files[release]
+    start = text.index("  github-release:\n")
+    end = text.index("\n\n", start)
+    files.files[release] = (
+        text[:start]
+        + "  github-release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: gh release create"
+        + text[end:]
+    )
+    run(files)
+    assert files.files[release] == text

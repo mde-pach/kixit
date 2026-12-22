@@ -26,6 +26,8 @@ OWNED = {
 # became upkeep.yml. Removed when kixit wrote them.
 RETIRED = (f"{WORKFLOWS}/docs.yml", f"{WORKFLOWS}/python-versions.yml")
 WRITTEN = ("ci", "release", "upkeep")  # the workflows kixit merges into the library's version
+# jobs kixit wrote with steps before they became parts: kixit's, not the library's replacement
+EARLIER = frozenset({"github-release"})
 COMPILED_BACKENDS = ("maturin", "scikit_build_core", "mesonpy")
 README_FILES = ("README.md",)
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
@@ -321,7 +323,7 @@ class PythonLib:
             path = OWNED[key]
             rendered = _env().get_template(f"{key}.yml.j2").render(context)
             # the answers are asked again (--customise) or read back: kixit's, not kept as edits
-            files[path] = keep.merge(rendered, existing.get(path), CENTRAL, {"checks": INPUTS})
+            files[path] = keep.merge(rendered, existing.get(path), CENTRAL, {"checks": INPUTS}, EARLIER)
         files[OWNED["dependabot"]] = _env().get_template("dependabot.yml.j2").render(context) + str(
             facts["dependabot"]
         )

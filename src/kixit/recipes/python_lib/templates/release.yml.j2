@@ -1,7 +1,7 @@
-# Push a v* tag on a commit whose CI passed: it builds once, publishes
-# to PyPI with trusted publishing (no token), creates the GitHub release with the same files, and
-# puts the docs at /. The PyPI upload has to be in this file: PyPI trusts only the repository's own
-# workflow. The other parts call central workflows, pinned to a commit Dependabot moves.
+# Push a v* tag on a commit whose CI passed: it builds once, publishes to PyPI with trusted
+# publishing (no token), creates the GitHub release with the same files, and puts the docs at /.
+# The PyPI upload has to be in this file: PyPI trusts only the repository's own workflow. The other
+# parts call central workflows, pinned to a commit Dependabot moves.
 name: release
 on:
   push:
