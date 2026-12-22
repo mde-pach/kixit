@@ -128,7 +128,7 @@ The pull request's own CI tests the dependency changes.
 | `checks / start` | on pull requests, posts the comment as the run starts |
 | `checks / plan` | reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system) |
 | `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
-| `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix; coverage on the newest Python on Linux |
+| `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix, with the project installed from its wheel as users get it (`uv run --no-editable`), so a file the wheel leaves out fails here rather than after a release. With a flat layout the tests may import the folder instead: the `src` layout avoids that. Coverage on the newest Python on Linux, shown against the repository's files. |
 | `docs / decide`, `docs / site` | with `mkdocs.yml`: `mkdocs build --strict`. Skipped on a pull request that changes neither `mkdocs.yml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings). |
 | `docs / preview`, `docs / deploy`, `docs / remove` | the pull request's preview (same repository only), the default branch's site at `/main/`, the preview removed when the pull request closes |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |

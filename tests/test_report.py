@@ -205,6 +205,38 @@ def test_coverage_lists_uncovered_new_lines(tmp_path: Path, monkeypatch: MonkeyP
     )
 
 
+def test_coverage_of_the_installed_wheel_points_at_the_repositorys_files(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    # the tests run on the installed wheel: coverage measures site-packages/svclib/io.py
+    run = given_run(tmp_path, monkeypatch, failing=True)
+    cover = run / "data/report-tests-3.14-linux/coverage.json"
+    measured = json.loads(cover.read_text())
+    measured["files"] = {
+        ".venv/lib/python3.14/site-packages/svclib/io.py": measured["files"]["src/svclib/io.py"]
+    }
+    cover.write_text(json.dumps(measured))
+    (tmp_path / "src/svclib").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "src/svclib/io.py").write_text("")
+    text = rendered(run)
+    assert "**3 of 6** new lines covered" in text
+    assert "| `src/svclib/io.py` |" in text
+
+
+@pytest.mark.parametrize(
+    ("layout", "expected"),
+    [("src/pkg/a.py", "src/pkg/a.py"), ("pkg/a.py", "pkg/a.py"), ("lib/pkg/a.py", "lib/pkg/a.py")],
+)
+def test_installed_paths_map_to_the_repository(tmp_path: Path, layout: str, expected: str) -> None:
+    (tmp_path / layout).parent.mkdir(parents=True)
+    (tmp_path / layout).write_text("")
+    measured = "/home/runner/work/x/x/.venv/lib/python3.14/site-packages/pkg/a.py"
+    assert report.in_repo(measured, tmp_path) == expected
+    assert report.in_repo("src/pkg/a.py", tmp_path) == "src/pkg/a.py"  # an editable run's paths
+    elsewhere = measured.replace("pkg/a", "other/b")
+    assert report.in_repo(elsewhere, tmp_path) == elsewhere  # not in the repository: as measured
+
+
 def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     text = rendered(given_run(tmp_path, monkeypatch, failing=True))
     assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
