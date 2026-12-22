@@ -10,7 +10,7 @@ What the tests do without services is your call. One way is
 the fixture that reaches the service, and every test using it, directly or through other
 fixtures, inherits it. The tests themselves carry nothing.
 
-```python
+```{.python notest}
 import sys
 
 import pytest

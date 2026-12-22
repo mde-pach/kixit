@@ -236,3 +236,11 @@ def test_the_tests_run_on_the_installed_wheel() -> None:
     checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
     pytest_step = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")
     assert "with=(--no-editable " in pytest_step["run"]
+
+
+def test_the_docs_examples_run_apart_from_the_tests() -> None:
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    run = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")["run"]
+    assert "--markdown-docs --markdown-docs-syntax=superfences" in run
+    assert "-o addopts=" in run and 'junitxml="$REPORT/junit-docs.xml"' in run
+    assert '"$found" -ne 5' in run  # no example: nothing to fail
