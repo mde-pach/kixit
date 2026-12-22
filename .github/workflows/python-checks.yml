@@ -223,6 +223,7 @@ jobs:
           args=(--junitxml="$REPORT/junit.xml")
           # the lock file applies to this uv only: a UV_LOCKED variable would reach the uv the tests run
           if [ -f uv.lock ]; then with=(--locked "${with[@]}"); fi
+          base=("${with[@]}")
           if [ "$COVER" = true ]; then
             with+=(--with pytest-cov)
             # coverage follows the installed packages (in site-packages); the report maps them back
@@ -230,7 +231,28 @@ jobs:
             if [ "${#packages[@]}" -gt 0 ]; then args+=("${packages[@]/#/--cov=}"); else args+=(--cov); fi
             args+=(--cov-report=json:"$REPORT/coverage.json")
           fi
-          uv run "${with[@]}" pytest "${args[@]}"
+          status=0
+          uv run "${with[@]}" pytest "${args[@]}" || status=$?
+          # the examples of README.md and the docs, run as tests: each ```python fence. To show one without
+          # running it: ```python notest, or ```{.python notest} with pymdownx.superfences (which the plain
+          # form breaks). Apart from the tests: the project's own pytest options are for its tests.
+          examples=()
+          if [ -f README.md ]; then examples+=(README.md); fi
+          folder=docs
+          if [ -f mkdocs.yml ]; then
+            folder=$(sed -n 's/^docs_dir:[[:space:]]*//p' mkdocs.yml | tr -d "\"'" | tr -d '[:space:]')
+            folder=${folder:-docs}
+          fi
+          if [ -d "$folder" ]; then examples+=("$folder"); fi
+          if [ "${#examples[@]}" -gt 0 ]; then
+            found=0
+            uv run "${base[@]}" --with pytest-markdown-docs==0.9.2 pytest -o addopts= -p no:cacheprovider \
+              --markdown-docs --markdown-docs-syntax=superfences --junitxml="$REPORT/junit-docs.xml" \
+              "${examples[@]}" || found=$?
+            # 5: no example to run
+            if [ "$found" -ne 0 ] && [ "$found" -ne 5 ]; then status=$found; fi
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

@@ -262,11 +262,12 @@ def read_tests(data: Path, cells: dict[tuple[str, str], Cell]) -> Tests:
     failures: dict[str, Failure] = {}
     for directory in sorted(data.glob("report-tests-*")):
         match = CELL_DIR.match(directory.name)
-        if not match or not (directory / "junit.xml").exists():
+        results = sorted(directory.glob("junit*.xml"))  # the tests, and the docs' examples
+        if not match or not results:
             continue
         cell = cells.setdefault((match[1], match[2]), Cell(match[1], match[2], True, ""))
         cell.reported = True
-        for case in ET.parse(directory / "junit.xml").iter("testcase"):
+        for case in (c for result in results for c in ET.parse(result).iter("testcase")):
             key = f"{case.get('classname', '')}::{case.get('name', '')}"
             problem = case.find("failure")
             if problem is None:

@@ -297,6 +297,18 @@ def test_the_api_card_without_a_comparison(
         assert shown in text
 
 
+def test_a_failing_docs_example_is_a_failing_test(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    (run / "data/report-tests-3.14-linux/junit-docs.xml").write_text(
+        '<testsuite><testcase classname="README.md" name="[CodeFence#1][line:5]">'
+        '<failure message="Error in code block">README.md:7: AssertionError</failure>'
+        "</testcase></testsuite>",
+        encoding="utf-8",
+    )
+    # the verdict follows the jobs (the tests job fails with the example); the card lists it
+    assert "[CodeFence#1][line:5]" in rendered(run)
+
+
 def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     text = rendered(given_run(tmp_path, monkeypatch, failing=True))
     assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
