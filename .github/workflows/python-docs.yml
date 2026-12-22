@@ -1,7 +1,8 @@
 # Central docs part, for every event of the library's ci.yml and release.yml. It does nothing
 # without mkdocs.yml, so a library that adds docs later needs no change to its workflow files.
-#   pull request: build (skipped when it changes no docs), then a preview at /pr-preview/pr-N/,
-#                 whose address the report links; closed: the preview is removed
+#   pull request: the PR comment as the run starts (how to try it, its docs, the checks running),
+#                 which the report rewrites at the end; then build (skipped when it changes no docs)
+#                 and a preview at /pr-preview/pr-N/; closed: the preview is removed
 #   push to the default branch: build, then the site at /main/
 #   v* tag (release.yml): build, then the site at /, the latest release
 # Everything is published on the gh-pages branch. Fork and Dependabot pull requests get a read-only
@@ -20,9 +21,10 @@ on:
 permissions: {}
 
 jobs:
+  # whether the docs need building, and the PR comment as the run starts
   decide:
     runs-on: ubuntu-latest
-    permissions: {contents: read, pull-requests: read}
+    permissions: {contents: read, pull-requests: write}
     outputs:
       state: ${{ steps.docs.outputs.docs }}
     env:
@@ -53,6 +55,13 @@ jobs:
             export CHANGED
           fi
           python3 .kixit/.github/actions/report/report.py docs | tee -a "$GITHUB_OUTPUT"
+      - name: Comment on the PR
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        continue-on-error: true
+        uses: ./.kixit/.github/actions/comment
+        with:
+          docs: ${{ steps.docs.outputs.docs }}
+          kixit: ${{ job.workflow_repository }}/${{ job.workflow_sha }}
 
   site:
     needs: decide

@@ -9,8 +9,9 @@ permissions: {}
 jobs:
   site:
     runs-on: ubuntu-latest
-    # actions: read finds this job's link, pull-requests: write updates the PR comment
-    permissions: {contents: read, actions: read, pull-requests: write}
+    # contents: read only, what the docs.yml files of kixit up to 0.2.1 grant: GitHub refuses the run of a
+    # called job asking for more. Its PR comment updates then fail, quietly (python-docs replaces it).
+    permissions: {contents: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
