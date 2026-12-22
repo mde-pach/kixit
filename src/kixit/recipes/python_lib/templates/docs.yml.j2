@@ -18,7 +18,8 @@ jobs:
   build:
     if: github.event_name == 'push'
     uses: [[ central ]]/.github/workflows/docs-build.yml@[[ pin ]] # v[[ version ]]
-    permissions: {contents: read}
+    # what docs-build asks; its PR comment steps don't run on pushes
+    permissions: {contents: read, actions: read, pull-requests: write}
 
   deploy:
     needs: build

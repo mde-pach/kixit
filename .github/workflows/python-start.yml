@@ -1,0 +1,48 @@
+# Central start of a run: says whether the docs need building (a pull request that changes no docs
+# skips them) and, on a pull request, posts the comment the report rewrites at the end: how to try the
+# pull request, the docs being built, the checks running.
+name: python-start
+on:
+  workflow_call:
+    outputs:
+      docs:
+        description: build, unchanged (a pull request that changes no docs), or empty without mkdocs.yml
+        value: ${{ jobs.start.outputs.docs }}
+
+permissions: {}
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    permissions: {contents: read, pull-requests: write}
+    outputs:
+      docs: ${{ steps.docs.outputs.docs }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: mkdocs.yml, sparse-checkout-cone-mode: false}
+      # kixit's own actions, at the commit this workflow was called at
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kixit
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Do the docs need building
+        id: docs
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            CHANGED=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+            export CHANGED
+          fi
+          python3 .kixit/.github/actions/report/report.py docs | tee -a "$GITHUB_OUTPUT"
+      - name: Comment on the PR
+        continue-on-error: true
+        uses: ./.kixit/.github/actions/comment
+        with:
+          docs: ${{ steps.docs.outputs.docs }}
+          kixit: ${{ job.workflow_repository }}/${{ job.workflow_sha }}

@@ -172,7 +172,7 @@ def test_hand_edits_outside_the_answers_block_are_replaced() -> None:
     files = MemoryFiles({"pyproject.toml": INDEPENDENT})
     run(files, *DEFAULTS)
     original = files.files[CI]
-    files.files[CI] = original.replace("needs: [checks, build]", "needs: [checks]")
+    files.files[CI] = original.replace("needs: [start, checks, build]", "needs: [checks]")
     assert kinds(run(files)) == {CI: Kind.UPDATE}
     assert files.files[CI] == original
 

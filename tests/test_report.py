@@ -389,20 +389,118 @@ def test_a_pull_request_says_how_to_try_it(tmp_path: Path, monkeypatch: MonkeyPa
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("HEAD_REPO", "someone/svclib-fork")
     monkeypatch.setenv("PREVIEW_URL", "https://acme.github.io/svclib/pr-preview/pr-12/")
+    monkeypatch.setenv("DOCS", "build")
     text = rendered(run)
     source = f"git+https://github.com/someone/svclib-fork@ae51d82{'0' * 33}"
     assert f'pip install "{source}"' in text
     assert f'uv add "{source}"' in text
-    assert "[Docs preview](https://acme.github.io/svclib/pr-preview/pr-12/)" in text
+    assert "[Preview of this pull request's docs](https://acme.github.io/svclib/pr-preview/pr-12/)" in text
+    # how to try it, then the docs, then the verdict and the rest
+    order = [
+        text.index(s)
+        for s in ("#### Try this pull request", "#### 📖 Docs", "## ✅ Ready to merge", "#### Tests")
+    ]
+    assert order == sorted(order)
     assert text.count("#### Try this pull request") == 1
 
 
-def test_no_docs_preview_line_without_one(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+def test_no_docs_card_without_docs(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("HEAD_REPO", "acme/svclib")
     text = rendered(run)
-    assert "#### Try this pull request" in text
-    assert "Docs preview" not in text
+    assert text.startswith("#### Try this pull request")
+    assert "Docs" not in text
+
+
+def test_a_pull_request_without_docs_changes_says_they_were_not_built(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    monkeypatch.setenv("DOCS", "unchanged")
+    assert "#### 📖 Docs\nNo docs changes in this pull request: not built." in rendered(run)
+
+
+def test_a_failing_docs_build_is_linked_in_the_docs_card(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    monkeypatch.setenv("DOCS", "build")
+    jobs = run / "jobs.jsonl"
+    url = f"{REPO}/actions/runs/7/job/docs"
+    failed = {"name": "docs / site", "conclusion": "failure", "html_url": url}
+    jobs.write_text(jobs.read_text(encoding="utf-8") + "\n" + json.dumps(failed), encoding="utf-8")
+    assert f"#### 📖 Docs\n❌ [The docs build failed]({url})" in rendered(run)
+
+
+LOADER = "https://raw.githubusercontent.com/k/k/abc/loader.svg"
+RUN = f"{REPO}/actions/runs/99"
+
+
+def while_running(monkeypatch: MonkeyPatch, docs: str, **env: str) -> str:
+    for name, value in {
+        "GITHUB_REPOSITORY": "acme/svclib",
+        "GITHUB_RUN_ID": "99",
+        "HEAD_REPO": "acme/svclib",
+        "HEAD_SHA": "f" * 40,
+        "LOADER_URL": LOADER,
+        "DOCS": docs,
+        **env,
+    }.items():
+        monkeypatch.setenv(name, value)
+    text: str = report.render_start()
+    return text
+
+
+def test_the_comment_while_the_run_goes(monkeypatch: MonkeyPatch) -> None:
+    text = while_running(monkeypatch, "build")
+    order = [text.index(s) for s in ("#### Try this pull request", "#### 📖 Docs", "#### Checks")]
+    assert order == sorted(order)
+    # one loader for everything that loads, each text linking to what it waits for; the docs job
+    # doesn't exist yet as the run starts: the run until then
+    loader = f'<img src="{LOADER}" width="14" height="14" alt="">'
+    assert f"{loader} [Building the docs preview…]({RUN})" in text
+    assert f"{loader} [Checks running…]({RUN})" in text
+    assert "⏳" not in text
+
+
+@pytest.mark.parametrize(
+    ("docs", "env", "line"),
+    [
+        ("build", {"DOCS_URL": f"{RUN}/job/5"}, f"[Building the docs preview…]({RUN}/job/5)"),
+        (
+            "built",
+            {"PREVIEW_URL": "https://p/pr-1/"},
+            "[Preview of this pull request's docs](https://p/pr-1/)",
+        ),
+        ("failed", {"DOCS_URL": f"{RUN}/job/5"}, f"❌ [The docs build failed]({RUN}/job/5)"),
+        ("unchanged", {}, "No docs changes in this pull request: not built."),
+    ],
+)
+def test_the_docs_as_they_go(monkeypatch: MonkeyPatch, docs: str, env: dict[str, str], line: str) -> None:
+    text = while_running(monkeypatch, docs, **env)
+    assert "#### 📖 Docs\n" in text
+    assert line in text
+    assert "Checks running…" in text
+
+
+def test_no_docs_section_without_docs(monkeypatch: MonkeyPatch) -> None:
+    assert "Docs" not in while_running(monkeypatch, "")
+
+
+@pytest.mark.parametrize(
+    ("changed", "mkdocs", "built"),
+    [
+        (["docs/index.md"], "site_name: x\n", True),
+        (["mkdocs.yml"], "site_name: x\n", True),
+        (["src/x/core.py"], "site_name: x\n", False),
+        (["src/x/core.py"], "site_name: x\nplugins:\n  - mkdocstrings\n", True),
+        (["site/index.md", "docs/index.md"], "site_name: x\ndocs_dir: site\n", True),
+        (["docs/index.md"], "site_name: x\ndocs_dir: 'site/'  # ours\n", False),
+        (["README.md", "tests/test_x.py"], "site_name: x\n", False),
+    ],
+)
+def test_which_changes_build_the_docs(changed: list[str], mkdocs: str, built: bool) -> None:
+    assert report.docs_changed(changed, mkdocs) is built
 
 
 def test_a_push_has_nothing_to_try(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

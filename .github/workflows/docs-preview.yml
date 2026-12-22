@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   preview:
     runs-on: ubuntu-latest
-    permissions: {contents: write}
+    permissions: {contents: write, pull-requests: write}
     concurrency:
       group: gh-pages
       cancel-in-progress: false
@@ -29,3 +29,17 @@ jobs:
       - id: preview
         uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1.8.2
         with: {source-dir: site, umbrella-dir: pr-preview, action: deploy, comment: false}
+      # the PR comment links the preview now, while the checks may still run
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kixit
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - continue-on-error: true
+        uses: ./.kixit/.github/actions/comment
+        with:
+          docs: built
+          preview-url: ${{ steps.preview.outputs.preview-url }}
+          kixit: ${{ job.workflow_repository }}/${{ job.workflow_sha }}

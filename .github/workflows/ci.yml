@@ -20,19 +20,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # posts the PR comment as the run starts; says whether the docs need building
+  start:
+    uses: mde-pach/kixit/.github/workflows/python-start.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
+    permissions: {contents: read, pull-requests: write}
+
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
     permissions: {contents: read}
     with:
       pythons: ${{ inputs.pythons }}
 
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
     permissions: {contents: read}
 
+  # skipped when a pull request changes no docs
   docs:
-    uses: mde-pach/kixit/.github/workflows/docs-build.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
-    permissions: {contents: read}
+    needs: start
+    if: needs.start.outputs.docs == 'build'
+    uses: mde-pach/kixit/.github/workflows/docs-build.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
+    # actions: read and pull-requests: write show the build in the PR comment
+    permissions: {contents: read, actions: read, pull-requests: write}
 
   # the docs of the pull request, linked from the report; forks and Dependabot get a read-only token
   preview:
@@ -40,16 +49,17 @@ jobs:
     if: >-
       github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
-    uses: mde-pach/kixit/.github/workflows/docs-preview.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
-    permissions: {contents: write}
+    uses: mde-pach/kixit/.github/workflows/docs-preview.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
+    permissions: {contents: write, pull-requests: write}
 
   # the check to require on the default branch: it fails when any job above failed
   report:
     if: ${{ !cancelled() }}
-    needs: [checks, build, docs, preview]
-    uses: mde-pach/kixit/.github/workflows/python-report.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    needs: [start, checks, build, docs, preview]
+    uses: mde-pach/kixit/.github/workflows/python-report.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
     # pull-requests: write is for the report's comment on the PR
     permissions: {contents: read, actions: read, pull-requests: write}
     with:
       preview-url: ${{ needs.preview.outputs.url }}
+      docs: ${{ needs.start.outputs.docs }}
 
