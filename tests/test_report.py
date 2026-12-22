@@ -386,6 +386,48 @@ def test_no_dependency_finding_no_card(tmp_path: Path, monkeypatch: MonkeyPatch)
     assert "#### Dependencies" not in rendered(run)
 
 
+def build_measures(run: Path, wheel: int, import_us: int) -> None:
+    (run / "data/report-build").mkdir(parents=True, exist_ok=True)
+    measures = {"wheel_bytes": wheel, "import_us": import_us, "imports": {"svclib": import_us}}
+    (run / "data/report-build/build.json").write_text(json.dumps(measures), encoding="utf-8")
+
+
+def test_the_wheel_size_and_import_time_chips(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    build_measures(run, 30_720, 12_400)
+    measured = report.read(run)
+    text = report.render(measured)
+    assert "wheel 30 kB" in text and "import 12.4 ms" in text
+    # saved for the next runs to compare with
+    assert (measured.summary()["wheel_bytes"], measured.summary()["import_us"]) == (30_720, 12_400)
+
+
+@pytest.mark.parametrize(
+    ("wheel", "import_us", "shown"),
+    [
+        (20_480, 3_000, [("green", "wheel 20 kB (+0 B)"), ("green", "import 3.0 ms (±0 ms)")]),
+        # the wheel up by half
+        (30_720, 3_500, [("orange", "wheel 30 kB (+10 kB)"), ("green", "import 3.5 ms (+0.5 ms)")]),
+        # 3 times and 6 ms slower; 4 times but only 3 ms slower is noise
+        (20_480, 9_000, [("orange", "import 9.0 ms (+6 ms)")]),
+        (2_048, 4_000, [("green", "wheel 2 kB (\u221218 kB)")]),
+    ],
+)
+def test_size_chips_compare_with_the_base_branch(
+    tmp_path: Path, monkeypatch: MonkeyPatch, wheel: int, import_us: int, shown: list[tuple[str, str]]
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    base = json.loads((run / "base/summary.json").read_text()) if (run / "base/summary.json").exists() else {}
+    (run / "base").mkdir(exist_ok=True)
+    (run / "base/summary.json").write_text(
+        json.dumps({**base, "sha": base.get("sha", "b" * 40), "wheel_bytes": 20_480, "import_us": 3_000})
+    )
+    build_measures(run, wheel, import_us)
+    text = rendered(run)
+    for level, chip_text in shown:
+        assert report.chip(level, chip_text) in text
+
+
 def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     text = rendered(given_run(tmp_path, monkeypatch, failing=True))
     assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")
@@ -413,7 +455,15 @@ def test_the_summary_saved_for_the_next_run(tmp_path: Path, monkeypatch: MonkeyP
     report.main()
     sys.stdout.close()
     saved = json.loads((run / "summary.json").read_text(encoding="utf-8"))
-    assert saved == {"sha": "ae51d82" + "0" * 33, "tests": 3, "coverage": 91.2, "lint": 9, "seconds": 0}
+    assert saved == {
+        "sha": "ae51d82" + "0" * 33,
+        "tests": 3,
+        "coverage": 91.2,
+        "lint": 9,
+        "seconds": 0,
+        "wheel_bytes": None,  # no build measures in this run
+        "import_us": None,
+    }
 
 
 @pytest.mark.parametrize(

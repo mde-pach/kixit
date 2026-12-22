@@ -48,6 +48,31 @@ jobs:
                              stdout=subprocess.DEVNULL)
               print(f"{ep.name} --help: ok")
           EOF
+      # for the report's chip: each top-level package imported in a fresh interpreter, the fastest of 5
+      - name: Import time
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/report-build"
+          /tmp/smoke/bin/python - "$RUNNER_TEMP/report-build/build.json" <<'EOF'
+          import importlib.metadata as md, json, pathlib, subprocess, sys
+          wheel = next(pathlib.Path("dist").glob("*.whl"))
+          dist = md.distribution(wheel.name.split("-")[0])
+          tops = sorted({f.parts[0].removesuffix(".py") for f in dist.files or [] if f.parts[0].endswith(".py")
+                         or (len(f.parts) > 1 and f.parts[1] == "__init__.py")})
+          def once(name):
+              done = subprocess.run([sys.executable, "-X", "importtime", "-c", f"import {name}"],
+                                    capture_output=True, text=True, check=True)
+              # "import time: self [us] | cumulative | imported package": the package's own line is last
+              last = [l for l in done.stderr.splitlines() if l.rstrip().endswith(f"| {name}")][-1]
+              return int(last.split("|")[1])
+          times = {name: min(once(name) for _ in range(5)) for name in tops}
+          result = {"import_us": sum(times.values()), "imports": times, "wheel_bytes": wheel.stat().st_size}
+          pathlib.Path(sys.argv[1]).write_text(json.dumps(result))
+          print(result)
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with: {name: report-build, path: "${{ runner.temp }}/report-build", if-no-files-found: ignore}
       - id: version
         run: |
           wheels=(dist/*.whl)

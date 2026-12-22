@@ -158,8 +158,11 @@ On a pull request it reads, in this order:
 - how to try it: `pip install` and `uv add` lines for the pull request's commit;
 - its docs: a loader while they build, then the link to their preview (or the failed build); or
   that they weren't built because the pull request changes no docs;
-- a verdict, and chips for tests, coverage, lint and duration, each compared with the last green
-  run on the base branch: green when good, orange when it could be better, red when it failed;
+- a verdict, and chips for tests, coverage, lint, duration, the wheel's size and its import time,
+  each compared with the last green run on the base branch: green when good, orange when it could
+  be better (a wheel a fifth bigger; an import half and 5 ms slower), red when it failed. The import
+  time is each top-level package imported in a fresh interpreter (`python -X importtime`), the
+  fastest of 5, on the build job's runner;
 - one line per Python version, with a chip per system linking to its job;
 - a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;

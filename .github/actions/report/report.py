@@ -134,6 +134,8 @@ class Report:
     vulnerable: list[Vulnerable] = field(default_factory=list)
     unmaintained: list[str] = field(default_factory=list)  # archived or quarantined projects
     deprecations: list[Deprecation] = field(default_factory=list)
+    wheel_bytes: int | None = None  # the build's wheel
+    import_us: int | None = None  # its top-level packages' import, in a fresh interpreter
 
     @property
     def lint(self) -> int:
@@ -146,6 +148,8 @@ class Report:
             "coverage": self.coverage.percent if self.coverage else None,
             "lint": self.lint,
             "seconds": self.seconds,
+            "wheel_bytes": self.wheel_bytes,
+            "import_us": self.import_us,
         }
 
 
@@ -497,6 +501,8 @@ def read(directory: Path) -> Report:
         else ""
     )
     vulnerable, unmaintained = read_audit(directory / "audit.json")
+    build_file = data / "report-build" / "build.json"
+    build: dict[str, Any] = json.loads(build_file.read_text(encoding="utf-8")) if build_file.exists() else {}
     base_file = directory / "base" / "summary.json"
     started = run.get("run_started_at")
     seconds = int((datetime.now(UTC) - datetime.fromisoformat(started)).total_seconds()) if started else 0
@@ -532,6 +538,8 @@ def read(directory: Path) -> Report:
         vulnerable=vulnerable,
         unmaintained=unmaintained,
         deprecations=read_deprecations(data, Path.cwd()),
+        wheel_bytes=build.get("wheel_bytes"),
+        import_us=build.get("import_us"),
     )
 
 
@@ -639,6 +647,7 @@ def header(r: Report) -> str:
     slower = r.base is not None and r.base.get("seconds") and r.seconds > 1.2 * r.base["seconds"]
     shift = f" ({sign(r.seconds - r.base['seconds'])}s)" if r.base and r.base.get("seconds") else ""
     chips.append(chip("orange" if slower else "green", f"{duration(r.seconds)}{shift}"))
+    chips += size_chips(r)
     pythons: dict[str, list[Cell]] = {}
     for cell in r.cells:
         pythons.setdefault(cell.python, []).append(cell)
@@ -757,6 +766,25 @@ def coverage_card(r: Report, c: Coverage) -> str:
     )
     details = "\n\n" + dropdown("Uncovered new lines", table + more(len(c.uncovered))) if c.uncovered else ""
     return quote(f"[!{kind}]\n#### Coverage · {c.percent} %{state}\n" + "\n".join(bullets) + details)
+
+
+def size_chips(r: Report) -> list[str]:
+    """The wheel's size and its import time, orange when clearly up on the base branch: the wheel by a
+    fifth, the import by half and 5 ms at least (a single measure moves by a few ms)."""
+    chips = []
+    before = r.base or {}
+    if r.wheel_bytes is not None:
+        was = int(before.get("wheel_bytes") or 0)
+        grew = bool(was) and r.wheel_bytes > 1.2 * was
+        change = r.wheel_bytes - was
+        shift = f" ({'+' if change >= 0 else '\u2212'}{size(abs(change))})" if was else ""
+        chips.append(chip("orange" if grew else "green", f"wheel {size(r.wheel_bytes)}{shift}"))
+    if r.import_us is not None:
+        was = int(before.get("import_us") or 0)
+        slower = bool(was) and r.import_us > 1.5 * was and r.import_us - was > 5000
+        shift = f" ({sign((r.import_us - was) / 1000)} ms)" if was else ""
+        chips.append(chip("orange" if slower else "green", f"import {r.import_us / 1000:.1f} ms{shift}"))
+    return chips
 
 
 def size(n: int) -> str:
