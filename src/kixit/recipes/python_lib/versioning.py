@@ -134,3 +134,24 @@ def _table(text: str, table: str, new: str) -> str:
 
 def _append(text: str, table: str) -> str:
     return text.rstrip("\n") + "\n\n" + table
+
+
+def dynamic(text: str) -> bool:
+    """pyproject.toml whose version the build backend computes."""
+    project = tomllib.loads(text).get("project", {}) if text else {}
+    return "version" in project.get("dynamic", [])
+
+
+def lock_without_version(lock: str, name: str) -> str:
+    """uv.lock without the project's own version, as uv writes it for a dynamic version."""
+    wanted = re.sub(r"[-_.]+", "-", name).lower()
+
+    def drop(match: re.Match[str]) -> str:
+        block = match[0]
+        if re.search(rf'^name = "{re.escape(wanted)}"$', block, flags=re.M) and re.search(
+            r'^source = \{ (?:editable|virtual) = "\." \}$', block, flags=re.M
+        ):
+            return re.sub(r'^version = "[^"]*"\n', "", block, count=1, flags=re.M)
+        return block
+
+    return re.sub(r"^\[\[package\]\]\n(?:(?!\n\n)[\s\S])*", drop, lock, flags=re.M)
