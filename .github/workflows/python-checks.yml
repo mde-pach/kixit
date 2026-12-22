@@ -230,6 +230,9 @@ jobs:
             mapfile -t packages < <(uv run "${with[@]}" python -c "$INSTALLED")
             if [ "${#packages[@]}" -gt 0 ]; then args+=("${packages[@]/#/--cov=}"); else args+=(--cov); fi
             args+=(--cov-report=json:"$REPORT/coverage.json")
+            # every warning, for the report's deprecations (this cell only: the newest Python warns most)
+            with+=(--with pytest-reportlog==1.0.0)
+            args+=(--report-log="$REPORT/pytest-log.jsonl")
           fi
           status=0
           uv run "${with[@]}" pytest "${args[@]}" || status=$?
