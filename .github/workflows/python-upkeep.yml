@@ -1,0 +1,49 @@
+# Central weekly upkeep, first half: what the library could take in. The library's upkeep.yml then
+# tests what needs testing with its own ci.yml, and python-upkeep-pr opens one PR with the rest.
+#   newer CPython minor versions than the classifiers' newest
+name: python-upkeep
+on:
+  workflow_call:
+    outputs:
+      pythons:
+        description: JSON list of newer stable CPython minor versions, to test ('' when there is none)
+        value: ${{ jobs.scan.outputs.pythons }}
+      highest:
+        description: highest of them
+        value: ${{ jobs.scan.outputs.highest }}
+      changes:
+        description: "'true' when there is anything to propose"
+        value: ${{ jobs.scan.outputs.changes }}
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      pythons: ${{ steps.scan.outputs.pythons }}
+      highest: ${{ steps.scan.outputs.highest }}
+      changes: ${{ steps.scan.outputs.pythons != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: pyproject.toml, sparse-checkout-cone-mode: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - id: scan
+        run: |
+          uv python list --only-downloads --all-versions --output-format json > available.json
+          python3 - <<'EOF'
+          import json, os, re, tomllib
+          classifiers = tomllib.load(open("pyproject.toml", "rb"))["project"].get("classifiers", [])
+          declared = [int(m[1]) for c in classifiers if (m := re.fullmatch(r"Programming Language :: Python :: 3\.(\d+)", c))]
+          top = max(declared, default=0)
+          stable = {int(v["version_parts"]["minor"]) for v in json.load(open("available.json"))
+                    if v["implementation"] == "cpython" and v["version_parts"]["major"] == 3
+                    # the normal build: no variant before uv 0.9, "default" since
+                    and v.get("variant") in (None, "default") and re.fullmatch(r"\d+\.\d+\.\d+", v["version"])}
+          newer = [f"3.{m}" for m in sorted(stable) if m > top]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"pythons={json.dumps(newer) if newer else ''}\nhighest={newer[-1] if newer else ''}\n")
+          print(f"Declared up to 3.{top}; newer stable: {newer or 'none'}")
+          EOF

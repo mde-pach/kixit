@@ -1,4 +1,5 @@
-"""The weekly scan in python-versions-scan.yml, run on uv's own download listing."""
+"""The weekly scan for newer Pythons, run on uv's own download listing: upkeep's, and the earlier
+python-versions-scan.yml that files written before 0.3 still call."""
 
 import json
 import subprocess
@@ -8,12 +9,13 @@ from pathlib import Path
 
 import pytest
 
-SCAN = Path(__file__).parents[1] / ".github/workflows/python-versions-scan.yml"
+WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
+SCANS = {"python-upkeep.yml": "pythons", "python-versions-scan.yml": "newer"}
 
 
-def scan_script() -> str:
+def scan_script(workflow: str) -> str:
     """The Python the workflow runs, as written in it."""
-    lines = SCAN.read_text().splitlines()
+    lines = (WORKFLOWS / workflow).read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.strip() == "python3 - <<'EOF'")
     end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "EOF")
     return textwrap.dedent("\n".join(lines[start + 1 : end]))
@@ -33,7 +35,8 @@ def build(version: str, variant: str | None) -> dict[str, object]:
 
 # uv up to 0.8 left `variant` out for the normal build; newer uv says "default"
 @pytest.mark.parametrize("normal", [None, "default"])
-def test_a_newer_stable_cpython_is_found(tmp_path: Path, normal: str | None) -> None:
+@pytest.mark.parametrize("workflow", sorted(SCANS))
+def test_a_newer_stable_cpython_is_found(tmp_path: Path, normal: str | None, workflow: str) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "demo"\nclassifiers = ["Programming Language :: Python :: 3.14"]\n'
     )
@@ -41,10 +44,10 @@ def test_a_newer_stable_cpython_is_found(tmp_path: Path, normal: str | None) -> 
     (tmp_path / "available.json").write_text(json.dumps(available))
     output = tmp_path / "output"
     subprocess.run(
-        [sys.executable, "-c", scan_script()],
+        [sys.executable, "-c", scan_script(workflow)],
         cwd=tmp_path,
         env={"GITHUB_OUTPUT": str(output)},
         check=True,
         capture_output=True,
     )
-    assert output.read_text().splitlines() == ['newer=["3.15"]', "highest=3.15"]
+    assert output.read_text().splitlines() == [f'{SCANS[workflow]}=["3.15"]', "highest=3.15"]

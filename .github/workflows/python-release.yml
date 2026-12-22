@@ -11,7 +11,9 @@ on:
         type: string
         required: true
       changelog:
-        description: path of the changelog to take the release notes from ('' = GitHub-generated notes)
+        description: >-
+          path of the changelog to take the release notes from; '' = CHANGELOG.md when the
+          repository has one, else GitHub-generated notes
         type: string
         default: ""
     outputs:
@@ -49,13 +51,23 @@ jobs:
           case "$VERSION" in *a*|*b*|*rc*|*dev*) p=true ;; *) p=false ;; esac
           echo "prerelease=$p" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.changelog != ''
-        with: {persist-credentials: false, sparse-checkout: "${{ inputs.changelog }}", sparse-checkout-cone-mode: false}
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ inputs.changelog || 'CHANGELOG.md' }}
+          sparse-checkout-cone-mode: false
+      - id: path
+        name: Which changelog
+        env:
+          GIVEN: ${{ inputs.changelog }}
+        run: |
+          path=${GIVEN:-CHANGELOG.md}
+          if [ ! -f "$path" ]; then path=; fi
+          echo "path=$path" | tee -a "$GITHUB_OUTPUT"
       - id: changelog
-        if: inputs.changelog != ''
+        if: steps.path.outputs.path != ''
         uses: mindsers/changelog-reader-action@1faaf50aa09d5793d9a100819973df801febfb31 # v2.4.0
         with:
-          path: ${{ inputs.changelog }}
+          path: ${{ steps.path.outputs.path }}
           version: ${{ inputs.version }}
           version_scheme: pep440
       - name: Write the notes

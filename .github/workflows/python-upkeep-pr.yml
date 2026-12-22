@@ -1,0 +1,61 @@
+# Central weekly upkeep, second half: one PR with what the scan found and the library's own CI
+# accepted. Like Dependabot, for what Dependabot doesn't cover.
+#   newer CPython: its classifier, when the library's tests passed on it
+name: python-upkeep-pr
+on:
+  workflow_call:
+    inputs:
+      needs:
+        description: toJSON(needs) of the calling job (scan and test), so the caller never wires outputs
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    # actions: write lets this job approve the CI run of the PR it opens: GitHub holds runs
+    # triggered by GITHUB_TOKEN for approval, and the PR needs the report job to pass.
+    permissions: {contents: write, pull-requests: write, actions: write}
+    env:
+      HIGHEST: ${{ fromJSON(inputs.needs).scan.outputs.highest }}
+      TESTED: ${{ fromJSON(inputs.needs).test.result == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      - name: Add the classifiers of the newer Python
+        id: pythons
+        if: env.HIGHEST != '' && env.TESTED == 'true'
+        run: |
+          uvx pyproject-fmt==2.31.6 --max-supported-python "$HIGHEST" pyproject.toml || true
+          echo "title=Support Python $HIGHEST" >> "$GITHUB_OUTPUT"
+          {
+            echo "body<<EOF"
+            echo "- **Python $HIGHEST** is out and this library's tests pass on it: its classifier is added, so CI keeps testing it."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - id: pr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          branch: kixit-upkeep
+          commit-message: ${{ steps.pythons.outputs.title || 'Upkeep' }}
+          title: ${{ steps.pythons.outputs.title || 'Upkeep' }}
+          body: |
+            Weekly upkeep (the upkeep workflow):
+
+            ${{ steps.pythons.outputs.body }}
+          delete-branch: true
+      - name: Approve the PR's CI run
+        if: steps.pr.outputs.pull-request-head-sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.pr.outputs.pull-request-head-sha }}
+        run: |
+          for _ in $(seq 30); do
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&status=action_required" --jq '.workflow_runs[].id')
+            [ -n "$ids" ] && break; sleep 5
+          done
+          for id in $ids; do gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve"; done

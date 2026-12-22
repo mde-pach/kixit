@@ -50,7 +50,7 @@ def test_written_workflows_pass(tmp_path: Path, docs: bool, changelog: bool, ser
             (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / path).write_text(text)
     workflows = sorted((tmp_path / ".github/workflows").glob("*.yml"))
-    # the local reusable call in python-versions.yml resolves against the cwd's repository
+    # the local reusable call in upkeep.yml resolves against the cwd's repository
     done = subprocess.run(
         [str(ACTIONLINT), *(str(w.relative_to(tmp_path)) for w in workflows)],
         cwd=tmp_path,
@@ -128,32 +128,63 @@ def _workflows(docs: bool) -> dict[str, Any]:
     return {p: yaml.safe_load(t) for p, t in files.files.items() if p.startswith(".github/workflows/")}
 
 
-def test_pull_request_docs_are_built_and_previewed_by_ci_for_the_report() -> None:
-    workflows = _workflows(docs=True)
-    ci = workflows[".github/workflows/ci.yml"]["jobs"]
-    assert isinstance(ci, dict)
-    assert {"start", "docs", "preview"} <= set(ci)
-    # a pull request that changes no docs skips them
-    assert ci["docs"]["if"] == "needs.start.outputs.docs == 'build'"
-    assert set(ci["report"]["needs"]) == {"start", "checks", "build", "docs", "preview"}
-    assert ci["report"]["with"] == {
-        "preview-url": "${{ needs.preview.outputs.url }}",
-        "docs": "${{ needs.start.outputs.docs }}",
-    }
-    # docs.yml no longer previews pull requests, it only removes the preview when one closes
-    docs = workflows[".github/workflows/docs.yml"]
-    assert docs[True]["pull_request"] == {"types": ["closed"]}  # yaml reads `on` as True
-    steps = docs["jobs"]["deploy"]["steps"]
-    previews = [s for s in steps if "pr-preview-action" in str(s.get("uses", ""))]
-    assert [s["with"]["action"] for s in previews] == ["remove"]
+def test_ci_is_four_parts_and_the_report_waits_for_them() -> None:
+    for docs in (False, True):
+        ci = _workflows(docs)[".github/workflows/ci.yml"]
+        jobs = ci["jobs"]
+        assert list(jobs) == ["checks", "build", "docs", "report"]
+        assert jobs["report"]["needs"] == ["checks", "build", "docs"]
+        # outputs reach the report as one JSON: no wiring to change when a part gains one
+        assert jobs["report"]["with"] == {"needs": "${{ toJSON(needs) }}"}
+        # closed pull requests run ci.yml, for the docs part to remove the preview
+        assert "closed" in ci[True]["pull_request"]["types"]  # yaml reads `on` as True
+
+
+def test_a_closed_pull_request_only_removes_the_preview() -> None:
+    for name, job in (("python-checks", "plan"), ("python-checks", "start"), ("python-build", "build")):
+        called = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
+        assert "github.event.action != 'closed'" in called["jobs"][job]["if"], (name, job)
+    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
+    assert report["jobs"]["report"]["if"] == "github.event.action != 'closed'"
+    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text())
+    assert "needs.decide.outputs.state == 'closed'" in docs["jobs"]["remove"]["if"]
+
+
+def test_the_docs_part_posts_no_comment_of_its_own() -> None:
     # one comment on the PR, the report's: the preview action posts none, deploying or removing
-    preview = yaml.safe_load((ROOT / ".github/workflows/docs-preview.yml").read_text())
-    deploy = next(s for s in preview["jobs"]["preview"]["steps"] if "pr-preview-action" in str(s.get("uses")))
-    assert [deploy["with"]["comment"], *(s["with"]["comment"] for s in previews)] == [False, False]
+    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text())
+    previews = [
+        s
+        for job in docs["jobs"].values()
+        for s in job["steps"]
+        if "pr-preview-action" in str(s.get("uses", ""))
+    ]
+    assert sorted(s["with"]["action"] for s in previews) == ["deploy", "remove"]
+    assert {s["with"]["comment"] for s in previews} == {False}
 
 
-def test_without_docs_ci_has_no_docs_jobs() -> None:
-    ci = _workflows(docs=False)[".github/workflows/ci.yml"]["jobs"]
-    assert isinstance(ci, dict)
-    assert set(ci) == {"start", "checks", "build", "report"}
-    assert "with" not in ci["report"]
+# The central workflows the libraries' files call. A library's files never change once written, so
+# none of these is ever renamed or removed; earlier ones stay for files written before 0.3.
+CALLED = {
+    "python-checks.yml",
+    "python-build.yml",
+    "python-docs.yml",
+    "python-report.yml",
+    "python-release.yml",
+    "python-released.yml",
+    "python-upkeep.yml",
+    "python-upkeep-pr.yml",
+}
+EARLIER = {"python-start.yml", "docs-build.yml", "docs-preview.yml", "python-versions-scan.yml"}
+
+
+def test_the_called_central_workflows_never_change_name() -> None:
+    called = {
+        str(job["uses"]).split("/")[-1].split("@")[0]
+        for workflow in _workflows(docs=True).values()
+        for job in workflow["jobs"].values()
+        if str(job.get("uses", "")).startswith(f"{CENTRAL}/")
+    }
+    assert called == CALLED
+    present = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
+    assert present >= CALLED | EARLIER

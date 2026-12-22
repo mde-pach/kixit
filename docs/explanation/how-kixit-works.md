@@ -18,6 +18,11 @@ kixit keeps no state file. What a recipe writes is also how kixit recognises it 
 included, so running the recipe again reads them back, works out what the project should look
 like now, and shows you the difference. There's no separate update command.
 
+A recipe can also keep the files it writes from needing that run. Its workflows only call kixit's
+shared ones, pinned to a commit: Dependabot moves the pin, and the improvements come with it. A
+workflow can't rewrite workflow files (GitHub gives no workflow that right), so anything a recipe
+put in them directly would wait for someone to run kixit again.
+
 ## No trace beyond what the recipe needs
 
 kixit adds nothing to a project for its own sake: no marker, no configuration file. Remove what a
