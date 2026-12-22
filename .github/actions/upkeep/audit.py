@@ -99,13 +99,14 @@ def raise_bounds(text: str, vulnerable: Mapping[str, Package]) -> tuple[str, lis
 
 
 def main(audit_path: str, pyproject_path: str) -> None:
-    audit = json.loads(Path(audit_path).read_text() or "{}")
+    audit = json.loads(Path(audit_path).read_text(encoding="utf-8") or "{}")
     found = packages(audit)
     pyproject = Path(pyproject_path)
     vulnerable: dict[str, Package] = {canonicalize_name(p.name): p for p in found}
-    text, raised, blocked = raise_bounds(pyproject.read_text(), vulnerable)
-    pyproject.write_text(text)
-    Path("upgrades.txt").write_text("".join(f"-P\n{p.name}>={p.fix}\n" for p in found if p.fix is not None))
+    text, raised, blocked = raise_bounds(pyproject.read_text(encoding="utf-8"), vulnerable)
+    pyproject.write_text(text, encoding="utf-8")
+    upgrades = "".join(f"-P\n{p.name}>={p.fix}\n" for p in found if p.fix is not None)
+    Path("upgrades.txt").write_text(upgrades, encoding="utf-8")
     lines: list[str] = []
     fixed = [p for p in found if p.fix is not None]
     if fixed:
@@ -125,7 +126,7 @@ def main(audit_path: str, pyproject_path: str) -> None:
     if isinstance(statuses, list) and statuses:
         lines.append("- **Projects no longer maintained** (archived or quarantined on the index):")
         lines += [f"  - {_status(s)}" for s in statuses]
-    Path("audit.md").write_text("\n".join(lines) + ("\n" if lines else ""))
+    Path("audit.md").write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
 
 def _status(item: object) -> str:

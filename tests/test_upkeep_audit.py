@@ -42,8 +42,8 @@ def given(
     statuses: tuple[object, ...] | list[object] = (),
 ) -> Path:
     report = {"summary": {}, "vulnerabilities": list(found), "adverse_statuses": list(statuses)}
-    (tmp_path / "audit.json").write_text(json.dumps(report))
-    (tmp_path / "pyproject.toml").write_text(pyproject)
+    (tmp_path / "audit.json").write_text(json.dumps(report), encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
     return tmp_path
 
 
@@ -51,9 +51,9 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, list[str]
     monkeypatch.chdir(tmp_path)
     audit.main("audit.json", "pyproject.toml")
     return (
-        (tmp_path / "pyproject.toml").read_text(),
-        (tmp_path / "upgrades.txt").read_text().splitlines(),
-        (tmp_path / "audit.md").read_text(),
+        (tmp_path / "pyproject.toml").read_text(encoding="utf-8"),
+        (tmp_path / "upgrades.txt").read_text(encoding="utf-8").splitlines(),
+        (tmp_path / "audit.md").read_text(encoding="utf-8"),
     )
 
 
@@ -142,10 +142,11 @@ def test_uv_lock_takes_the_upgrades(tmp_path: Path) -> None:
     project = tmp_path / "lib"
     project.mkdir()
     (project / "pyproject.toml").write_text(
-        '[project]\nname = "lib"\nversion = "0"\nrequires-python = ">=3.10"\ndependencies = ["packaging"]\n'
+        '[project]\nname = "lib"\nversion = "0"\nrequires-python = ">=3.10"\ndependencies = ["packaging"]\n',
+        encoding="utf-8",
     )
     lock = ["uv", "lock", "-q", "--directory", str(project)]
     subprocess.run([*lock, "-P", "packaging==24.0"], check=True)
-    assert 'version = "24.0"' in (project / "uv.lock").read_text()
+    assert 'version = "24.0"' in (project / "uv.lock").read_text(encoding="utf-8")
     subprocess.run([*lock, "-P", "packaging>=24.1"], check=True)
-    assert 'version = "24.0"' not in (project / "uv.lock").read_text()
+    assert 'version = "24.0"' not in (project / "uv.lock").read_text(encoding="utf-8")
