@@ -31,6 +31,7 @@ def wait_healthy(name: str) -> None:
             capture_output=True,
             text=True,
             check=True,
+            encoding="utf-8",
         ).stdout.strip()
         if state in ("", "healthy"):  # no health check declared, or passing
             return

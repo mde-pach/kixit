@@ -29,7 +29,9 @@ def token() -> str | None:
         if value := os.environ.get(name):
             return value
     try:
-        done = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            ["gh", "auth", "token"], capture_output=True, text=True, check=False, encoding="utf-8"
+        )
     except FileNotFoundError:
         return None
     return done.stdout.strip() or None

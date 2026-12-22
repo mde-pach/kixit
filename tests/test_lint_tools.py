@@ -15,7 +15,7 @@ BASE = '[project]\nname = "demo"\nversion = "0"\n'
 
 def which_tools_script() -> str:
     """The Python the lint job's "Which tools" step runs, as written in it."""
-    lines = CHECKS.read_text().splitlines()
+    lines = CHECKS.read_text(encoding="utf-8").splitlines()
     step = next(i for i, line in enumerate(lines) if line.strip() == "- name: Which tools")
     start = next(i for i in range(step, len(lines)) if lines[i].strip() == "python3 - <<'EOF'")
     end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "EOF")
@@ -31,22 +31,24 @@ def ci_choice(project: Path) -> tuple[str, str]:
         check=True,
         capture_output=True,
     )
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     return values["format"], values["types"]
 
 
 def ci_target(project: Path) -> str:
     ci_choice(project)
-    values = dict(line.split("=", 1) for line in (project / "output").read_text().splitlines())
+    values = dict(
+        line.split("=", 1) for line in (project / "output").read_text(encoding="utf-8").splitlines()
+    )
     return values["target"]
 
 
 def kixit_choice(project: Path) -> tuple[str, str]:
     def read(name: str) -> str | None:
         path = project / name
-        return path.read_text() if path.is_file() else None
+        return path.read_text(encoding="utf-8") if path.is_file() else None
 
-    found = tools.configured((project / "pyproject.toml").read_text(), read)
+    found = tools.configured((project / "pyproject.toml").read_text(encoding="utf-8"), read)
     return tools.formatter(found), tools.type_checker(found)
 
 
@@ -78,9 +80,9 @@ PROJECTS: dict[str, tuple[str, dict[str, str], tuple[str, str]]] = {
 @pytest.mark.parametrize("name", PROJECTS)
 def test_kixit_and_the_ci_pick_the_same_tools(tmp_path: Path, name: str) -> None:
     tables, others, expected = PROJECTS[name]
-    (tmp_path / "pyproject.toml").write_text(BASE + tables)
+    (tmp_path / "pyproject.toml").write_text(BASE + tables, encoding="utf-8")
     for path, text in others.items():
-        (tmp_path / path).write_text(text)
+        (tmp_path / path).write_text(text, encoding="utf-8")
     assert kixit_choice(tmp_path) == ci_choice(tmp_path) == expected
 
 
@@ -121,7 +123,7 @@ def test_added_tables_go_at_the_end_and_leave_the_rest_alone() -> None:
 def test_mypy_gets_the_project_only_when_its_configuration_names_no_files(
     tmp_path: Path, tables: str, others: dict[str, str], target: str
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(BASE + tables)
+    (tmp_path / "pyproject.toml").write_text(BASE + tables, encoding="utf-8")
     for path, text in others.items():
-        (tmp_path / path).write_text(text)
+        (tmp_path / path).write_text(text, encoding="utf-8")
     assert ci_target(tmp_path) == target

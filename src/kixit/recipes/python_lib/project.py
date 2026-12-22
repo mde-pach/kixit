@@ -127,7 +127,11 @@ def _uv_init(name: str) -> dict[str, str]:
         try:
             # uvx says where its uv is
             done = subprocess.run(
-                [os.environ.get("UV", "uv"), *command], capture_output=True, text=True, check=False
+                [os.environ.get("UV", "uv"), *command],
+                capture_output=True,
+                text=True,
+                check=False,
+                encoding="utf-8",
             )
         except OSError as error:
             raise RecipeError(f"uv is needed to create the project: {error}") from None

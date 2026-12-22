@@ -12,7 +12,7 @@ CHECKS = Path(__file__).parents[1] / ".github/workflows/python-checks.yml"
 
 
 def plan_script() -> str:
-    lines = CHECKS.read_text().splitlines()
+    lines = CHECKS.read_text(encoding="utf-8").splitlines()
     start = next(i for i, line in enumerate(lines) if "python3 - <<'EOF'" in line)
     end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "EOF")
     return textwrap.dedent("\n".join(lines[start + 1 : end]))
@@ -20,7 +20,7 @@ def plan_script() -> str:
 
 def planned(tmp_path: Path, classifiers: list[str], pythons: str = "") -> set[tuple[str, str]]:
     (tmp_path / "pyproject.toml").write_text(
-        f'[project]\nname = "demo"\nclassifiers = {json.dumps(classifiers)}\n'
+        f'[project]\nname = "demo"\nclassifiers = {json.dumps(classifiers)}\n', encoding="utf-8"
     )
     output = tmp_path / "output"
     subprocess.run(
@@ -30,7 +30,7 @@ def planned(tmp_path: Path, classifiers: list[str], pythons: str = "") -> set[tu
         check=True,
         capture_output=True,
     )
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
     return {(c["python"], c["os"]) for c in json.loads(values["matrix"])["include"]}
 
 

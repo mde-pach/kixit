@@ -20,7 +20,7 @@ def git(root: Path, *args: str) -> str:
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"}
     env |= {"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     done = subprocess.run(
-        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True, env=env
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True, env=env, encoding="utf-8"
     )
     return done.stdout.strip()
 
@@ -28,9 +28,9 @@ def git(root: Path, *args: str) -> str:
 def library(tmp_path: Path, tag: str | None, layout: str = "src/demo") -> Path:
     root = tmp_path / "lib"
     (root / layout).mkdir(parents=True)
-    (root / layout / "__init__.py").write_text(ORIGINAL)
+    (root / layout / "__init__.py").write_text(ORIGINAL, encoding="utf-8")
     (root / "tests").mkdir()
-    (root / "tests/__init__.py").write_text("")
+    (root / "tests/__init__.py").write_text("", encoding="utf-8")
     git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
@@ -40,14 +40,14 @@ def library(tmp_path: Path, tag: str | None, layout: str = "src/demo") -> Path:
 
 
 def change(root: Path, text: str, layout: str = "src/demo") -> None:
-    (root / layout / "__init__.py").write_text(text)
+    (root / layout / "__init__.py").write_text(text, encoding="utf-8")
     git(root, "commit", "-q", "-am", "change")
 
 
 def compare(root: Path, *, pull_request: bool = True) -> dict[str, object]:
     env = {**os.environ, "BASE_REF": git(root, "rev-parse", "HEAD~1") if pull_request else ""}
     subprocess.run([*GRIFFE, "api.json"], cwd=root, check=True, env=env, capture_output=True)
-    result: dict[str, object] = json.loads((root / "api.json").read_text())
+    result: dict[str, object] = json.loads((root / "api.json").read_text(encoding="utf-8"))
     return result
 
 

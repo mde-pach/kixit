@@ -21,7 +21,9 @@ ACTIONLINT = shutil.which("actionlint")  # the dev group's actionlint-py: never 
 
 def _actionlint(*paths: Path) -> subprocess.CompletedProcess[str]:
     assert ACTIONLINT is not None
-    return subprocess.run([ACTIONLINT, *map(str, paths)], capture_output=True, text=True, check=False)
+    return subprocess.run(
+        [ACTIONLINT, *map(str, paths)], capture_output=True, text=True, check=False, encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("docs", [False, True])
@@ -48,7 +50,7 @@ def test_written_workflows_pass(tmp_path: Path, docs: bool, changelog: bool, ser
     for path, text in files.files.items():
         if path.startswith(".github/"):
             (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / path).write_text(text)
+            (tmp_path / path).write_text(text, encoding="utf-8")
     workflows = sorted((tmp_path / ".github/workflows").glob("*.yml"))
     # the local reusable call in upkeep.yml resolves against the cwd's repository
     done = subprocess.run(
@@ -57,6 +59,7 @@ def test_written_workflows_pass(tmp_path: Path, docs: bool, changelog: bool, ser
         capture_output=True,
         text=True,
         check=False,
+        encoding="utf-8",
     )
     assert done.returncode == 0, done.stdout + done.stderr
 
@@ -80,7 +83,7 @@ def _called(uses: str, written: dict[str, str]) -> dict[str, object] | None:
     if uses.startswith("./"):
         text = written.get(uses[2:])
     elif uses.startswith(f"{CENTRAL}/") and "@" in uses:
-        text = (ROOT / uses.removeprefix(f"{CENTRAL}/").split("@")[0]).read_text()
+        text = (ROOT / uses.removeprefix(f"{CENTRAL}/").split("@")[0]).read_text(encoding="utf-8")
     else:
         return None
     assert text is not None, uses
@@ -134,7 +137,7 @@ EARLIER_GRANTS: dict[str, dict[str, str]] = {
 @pytest.mark.parametrize("name", sorted(EARLIER_GRANTS))
 def test_files_written_earlier_still_start_after_a_pin_bump(name: str) -> None:
     granted = _granted({"permissions": EARLIER_GRANTS[name]})
-    called = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    called = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
     short = [
         f"{job}: {scope}"
         for job, inner in called["jobs"].items()
@@ -146,7 +149,7 @@ def test_files_written_earlier_still_start_after_a_pin_bump(name: str) -> None:
 
 def test_the_tests_job_keeps_uv_settings_to_its_own_uv() -> None:
     # tests that run uv themselves (a README walkthrough, an installer test) must see a user's environment
-    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text(encoding="utf-8"))
     steps = checks["jobs"]["tests"]["steps"]
     assert not [s for s in steps if "GITHUB_ENV" in s.get("run", "") and "UV_" in s.get("run", "")]
     pytest_step = next(s for s in steps if s.get("name") == "pytest")
@@ -175,11 +178,11 @@ def test_ci_is_four_parts_and_the_report_waits_for_them() -> None:
 
 def test_a_closed_pull_request_only_removes_the_preview() -> None:
     for name, job in (("python-checks", "plan"), ("python-build", "build")):
-        called = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
+        called = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))
         assert "github.event.action != 'closed'" in called["jobs"][job]["if"], (name, job)
-    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
+    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text(encoding="utf-8"))
     assert report["jobs"]["report"]["if"] == "github.event.action != 'closed'"
-    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text())
+    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text(encoding="utf-8"))
     assert "needs.decide.outputs.state == 'closed'" in docs["jobs"]["remove"]["if"]
     (comment,) = [s for s in docs["jobs"]["decide"]["steps"] if s.get("name") == "Comment on the PR"]
     assert "github.event.action != 'closed'" in comment["if"]
@@ -187,7 +190,7 @@ def test_a_closed_pull_request_only_removes_the_preview() -> None:
 
 def test_the_docs_part_posts_no_comment_of_its_own() -> None:
     # one comment on the PR, the report's: the preview action posts none, deploying or removing
-    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text())
+    docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text(encoding="utf-8"))
     previews = [
         s
         for job in docs["jobs"].values()
@@ -227,19 +230,19 @@ def test_the_called_central_workflows_never_change_name() -> None:
 
 
 def test_the_build_sees_the_tags_the_version_comes_from() -> None:
-    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text())
+    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text(encoding="utf-8"))
     (checkout,) = [s for s in build["jobs"]["build"]["steps"] if "actions/checkout" in str(s.get("uses"))]
     assert checkout["with"]["fetch-depth"] == 0
 
 
 def test_the_tests_run_on_the_installed_wheel() -> None:
-    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text(encoding="utf-8"))
     pytest_step = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")
     assert "with=(--no-editable " in pytest_step["run"]
 
 
 def test_the_docs_examples_run_apart_from_the_tests() -> None:
-    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text(encoding="utf-8"))
     run = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")["run"]
     assert "--markdown-docs --markdown-docs-syntax=superfences" in run
     assert "-o addopts=" in run and 'junitxml="$REPORT/junit-docs.xml"' in run
@@ -247,25 +250,26 @@ def test_the_docs_examples_run_apart_from_the_tests() -> None:
 
 
 def test_the_report_has_the_dependencies_findings() -> None:
-    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text(encoding="utf-8"))
     run = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")["run"]
     assert '--report-log="$REPORT/pytest-log.jsonl"' in run  # the coverage cell's warnings
-    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
+    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text(encoding="utf-8"))
     (audit,) = [s for s in report["jobs"]["report"]["steps"] if s.get("name") == "Audit the dependencies"]
     assert audit["continue-on-error"] is True and "uv audit --frozen" in audit["run"]
 
 
 def test_the_build_measures_the_import_time(tmp_path: Path) -> None:
     # the step's own Python, on a built wheel in a fresh environment, as the build job runs it
-    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text())
+    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text(encoding="utf-8"))
     (step,) = [s for s in build["jobs"]["build"]["steps"] if s.get("name") == "Import time"]
     assert step["continue-on-error"] is True  # a chip: it never fails the build
     script = step["run"].split("<<'EOF'\n", 1)[1].rsplit("EOF", 1)[0]
     (tmp_path / "src/slowlib").mkdir(parents=True)
-    (tmp_path / "src/slowlib/__init__.py").write_text("import time\ntime.sleep(0.02)\n")
+    (tmp_path / "src/slowlib/__init__.py").write_text("import time\ntime.sleep(0.02)\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "slowlib"\nversion = "1.0"\n\n'
-        '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
+        '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n',
+        encoding="utf-8",
     )
     subprocess.run(["uv", "build", "-q", "--wheel", "-o", "dist"], cwd=tmp_path, check=True)
     subprocess.run(["uv", "venv", "-q", "venv"], cwd=tmp_path, check=True)
@@ -277,13 +281,15 @@ def test_the_build_measures_the_import_time(tmp_path: Path) -> None:
     python = next(
         p for p in (tmp_path / "venv/bin/python", tmp_path / "venv/Scripts/python.exe") if p.exists()
     )
-    subprocess.run([str(python), "-", "out.json"], input=script, text=True, cwd=tmp_path, check=True)
-    measured = json.loads((tmp_path / "out.json").read_text())
+    subprocess.run(
+        [str(python), "-", "out.json"], input=script, text=True, cwd=tmp_path, check=True, encoding="utf-8"
+    )
+    measured = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert set(measured["imports"]) == {"slowlib"}
     assert measured["import_us"] >= 20_000  # the 20 ms sleep at import
     assert measured["wheel_bytes"] == next((tmp_path / "dist").glob("*.whl")).stat().st_size
 
 
 def test_the_report_knows_which_jobs_got_a_runner() -> None:
-    report = (ROOT / ".github/workflows/python-report.yml").read_text()
+    report = (ROOT / ".github/workflows/python-report.yml").read_text(encoding="utf-8")
     assert "{name, conclusion, html_url, runner_name}" in report

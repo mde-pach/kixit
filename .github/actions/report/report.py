@@ -1030,7 +1030,7 @@ def main() -> None:
         return
     directory = Path(os.environ.get("REPORT_DIR", ".report"))
     report = read(directory)
-    (directory / "summary.json").write_text(json.dumps(report.summary()))
+    (directory / "summary.json").write_text(json.dumps(report.summary()), encoding="utf-8")
     # read by the Verdict step, which fails the job: this job is the one check to require
     (directory / "verdict.txt").write_text(
         verdict(report).removeprefix("✅ ").removeprefix("❌ "), encoding="utf-8"

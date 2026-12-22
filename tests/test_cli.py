@@ -15,7 +15,7 @@ from kixit.recipes.python_lib import classifiers as cls
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("KIXIT_PIN", "b" * 40)
-    (tmp_path / "pyproject.toml").write_text(pyproject(cls.OS_INDEPENDENT))
+    (tmp_path / "pyproject.toml").write_text(pyproject(cls.OS_INDEPENDENT), encoding="utf-8")
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
     return tmp_path
 
@@ -42,10 +42,10 @@ def test_yes_applies_then_reapplying_is_clean(project: Path) -> None:
 
 def test_blocked_project_exits_2_and_writes_nothing(tmp_path: Path) -> None:
     poetry = "[tool.poetry]\nname = 'x'\n"
-    (tmp_path / "pyproject.toml").write_text(poetry)
+    (tmp_path / "pyproject.toml").write_text(poetry, encoding="utf-8")
     assert kixit("python-lib", "--yes", "--path", str(tmp_path)) == 2
     assert [p.name for p in tmp_path.iterdir()] == ["pyproject.toml"]
-    assert (tmp_path / "pyproject.toml").read_text() == poetry
+    assert (tmp_path / "pyproject.toml").read_text(encoding="utf-8") == poetry
 
 
 def test_an_empty_folder_becomes_a_library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

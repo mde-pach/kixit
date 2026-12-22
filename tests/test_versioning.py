@@ -88,9 +88,9 @@ def git(root: Path, *args: str) -> None:
 def library(tmp_path: Path) -> Path:
     root = tmp_path / "my-lib"
     (root / "src/my_lib").mkdir(parents=True)
-    (root / "src/my_lib/__init__.py").write_text("")
-    (root / "pyproject.toml").write_text(from_tags(UV_BUILD))
-    (root / ".gitignore").write_text(".venv/\ndist/\n")
+    (root / "src/my_lib/__init__.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(from_tags(UV_BUILD), encoding="utf-8")
+    (root / ".gitignore").write_text(".venv/\ndist/\n", encoding="utf-8")
     git(root, "init", "-q", "-b", "main")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
@@ -111,6 +111,7 @@ def installed(root: Path) -> str:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     return done.stdout.strip()
 
@@ -140,12 +141,12 @@ def test_the_lock_stays_valid(tmp_path: Path, backend: str) -> None:
     )
     root = tmp_path / "my-lib"
     (root / "src/my_lib").mkdir(parents=True)
-    (root / "src/my_lib/__init__.py").write_text("")
-    (root / "pyproject.toml").write_text(text)
+    (root / "src/my_lib/__init__.py").write_text("", encoding="utf-8")
+    (root / "pyproject.toml").write_text(text, encoding="utf-8")
     subprocess.run(["uv", "lock", "-q"], cwd=root, check=True)
-    files = MemoryFiles({"pyproject.toml": text, "uv.lock": (root / "uv.lock").read_text()})
+    files = MemoryFiles({"pyproject.toml": text, "uv.lock": (root / "uv.lock").read_text(encoding="utf-8")})
     run(files, *DEFAULTS)
     for path in ("pyproject.toml", "uv.lock"):
-        (root / path).write_text(files.files[path])
+        (root / path).write_text(files.files[path], encoding="utf-8")
     git(root, "init", "-q", "-b", "main")
     subprocess.run(["uv", "lock", "--locked"], cwd=root, check=True, capture_output=True)
