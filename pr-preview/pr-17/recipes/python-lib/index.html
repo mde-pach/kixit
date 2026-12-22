@@ -1001,7 +1001,7 @@
 <tbody>
 <tr>
 <td><code>.github/workflows/ci.yml</code></td>
-<td>On pull requests and pushes to the default branch: lint, tests, build, report.</td>
+<td>On pull requests and pushes to the default branch: lint, tests, build, report; with <code>mkdocs.yml</code>, the docs too, and a preview of each pull request's docs at <code>/pr-preview/pr-N/</code>.</td>
 </tr>
 <tr>
 <td><code>.github/workflows/release.yml</code></td>
@@ -1009,7 +1009,7 @@
 </tr>
 <tr>
 <td><code>.github/workflows/docs.yml</code></td>
-<td>With <code>mkdocs.yml</code> only: the site on <code>gh-pages</code>, <code>/</code> for the latest release, <code>/main/</code> for the default branch, <code>/pr-preview/pr-N/</code> per pull request.</td>
+<td>With <code>mkdocs.yml</code> only: the site on <code>gh-pages</code>, <code>/</code> for the latest release, <code>/main/</code> for the default branch. Removes a pull request's preview when it closes.</td>
 </tr>
 <tr>
 <td><code>.github/workflows/python-versions.yml</code></td>
@@ -1072,7 +1072,7 @@
 <tbody>
 <tr>
 <td><code>checks / plan</code></td>
-<td>reads the classifiers into the test matrix</td>
+<td>reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system)</td>
 </tr>
 <tr>
 <td><code>checks / lint</code></td>
@@ -1080,7 +1080,11 @@
 </tr>
 <tr>
 <td><code>checks / tests (&lt;python&gt;, &lt;os&gt;)</code></td>
-<td><code>pytest</code> on each Python × system; coverage on the newest Python on Linux</td>
+<td><code>pytest</code> on each cell of the matrix; coverage on the newest Python on Linux</td>
+</tr>
+<tr>
+<td><code>docs / site</code>, <code>preview / preview</code></td>
+<td>with <code>mkdocs.yml</code>: <code>mkdocs build --strict</code>; on pull requests from the same repository, the preview</td>
 </tr>
 <tr>
 <td><code>build / build</code></td>
@@ -1103,7 +1107,9 @@ report is on the run's page only.</p>
 <li>one line per Python version, with a chip per system linking to its job;</li>
 <li>a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;</li>
-<li>the sections your own jobs add (see <a href="report-section/">add a section to the report</a>).</li>
+<li>the sections your own jobs add (see <a href="report-section/">add a section to the report</a>);</li>
+<li>on pull requests, how to try them: <code>pip install</code> and <code>uv add</code> lines for the pull request's commit,
+  and the link to its docs preview when one was published. It's the only comment the CI writes.</li>
 </ul>
 <p>Coverage uses coverage's own settings from <code>pyproject.toml</code>: <code>[tool.coverage.run]</code> decides what's
 measured, and <code>[tool.coverage.report] fail_under</code> is the limit below which the coverage chip is red.</p>
