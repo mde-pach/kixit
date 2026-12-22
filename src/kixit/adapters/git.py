@@ -13,7 +13,9 @@ class LocalGit:
 
     def _git(self, *args: str) -> str | None:
         try:
-            done = subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True, check=False)
+            done = subprocess.run(
+                ["git", *args], cwd=self.root, capture_output=True, text=True, check=False, encoding="utf-8"
+            )
         except FileNotFoundError:
             return None
         return done.stdout.strip() if done.returncode == 0 else None

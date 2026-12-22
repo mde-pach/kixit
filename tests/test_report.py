@@ -83,7 +83,7 @@ def given_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, failing: bool,
         {"name": "report / report", "conclusion": None, "html_url": f"{REPO}/report"},
     ]
     run.mkdir()
-    (run / "jobs.jsonl").write_text("\n".join(json.dumps(j) for j in jobs))
+    (run / "jobs.jsonl").write_text("\n".join(json.dumps(j) for j in jobs), encoding="utf-8")
     (run / "run.json").write_text(
         json.dumps({"name": "ci", "run_number": 42, "html_url": f"{REPO}/actions/runs/7"}), encoding="utf-8"
     )
@@ -212,13 +212,13 @@ def test_coverage_of_the_installed_wheel_points_at_the_repositorys_files(
     # the tests run on the installed wheel: coverage measures site-packages/svclib/io.py
     run = given_run(tmp_path, monkeypatch, failing=True)
     cover = run / "data/report-tests-3.14-linux/coverage.json"
-    measured = json.loads(cover.read_text())
+    measured = json.loads(cover.read_text(encoding="utf-8"))
     measured["files"] = {
         ".venv/lib/python3.14/site-packages/svclib/io.py": measured["files"]["src/svclib/io.py"]
     }
-    cover.write_text(json.dumps(measured))
+    cover.write_text(json.dumps(measured), encoding="utf-8")
     (tmp_path / "src/svclib").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "src/svclib/io.py").write_text("")
+    (tmp_path / "src/svclib/io.py").write_text("", encoding="utf-8")
     text = rendered(run)
     assert "**3 of 6** new lines covered" in text
     assert "| `src/svclib/io.py` |" in text
@@ -230,7 +230,7 @@ def test_coverage_of_the_installed_wheel_points_at_the_repositorys_files(
 )
 def test_installed_paths_map_to_the_repository(tmp_path: Path, layout: str, expected: str) -> None:
     (tmp_path / layout).parent.mkdir(parents=True)
-    (tmp_path / layout).write_text("")
+    (tmp_path / layout).write_text("", encoding="utf-8")
     measured = "/home/runner/work/x/x/.venv/lib/python3.14/site-packages/pkg/a.py"
     assert report.in_repo(measured, tmp_path) == expected
     assert report.in_repo("src/pkg/a.py", tmp_path) == "src/pkg/a.py"  # an editable run's paths
@@ -255,7 +255,7 @@ def test_the_api_card_shows_this_pull_requests_breaks_and_the_next_version(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
-    (run / "api.json").write_text(json.dumps(API))
+    (run / "api.json").write_text(json.dumps(API), encoding="utf-8")
     text = rendered(run)
     assert "> [!WARNING]\n> #### API · 1 breaking change\n" in text
     assert "> - next release: **v2.0.0** (major: 1 breaking change, 1 addition since v1.4.2)" in text
@@ -269,7 +269,7 @@ def test_on_the_default_branch_the_api_card_is_the_next_version(
 ) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
-    (run / "api.json").write_text(json.dumps({**API, "pr": None}))
+    (run / "api.json").write_text(json.dumps({**API, "pr": None}), encoding="utf-8")
     text = rendered(run)
     assert "> [!NOTE]\n> #### API · next release v2.0.0\n" in text
     assert "Breaking changes since v1.4.2" in text
@@ -290,7 +290,7 @@ def test_the_api_card_without_a_comparison(
     tmp_path: Path, monkeypatch: MonkeyPatch, api: dict[str, object], shown: str | None
 ) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
-    (run / "api.json").write_text(json.dumps(api))
+    (run / "api.json").write_text(json.dumps(api), encoding="utf-8")
     text = rendered(run)
     if shown is None:
         assert "#### API" not in text
@@ -418,10 +418,15 @@ def test_size_chips_compare_with_the_base_branch(
     tmp_path: Path, monkeypatch: MonkeyPatch, wheel: int, import_us: int, shown: list[tuple[str, str]]
 ) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
-    base = json.loads((run / "base/summary.json").read_text()) if (run / "base/summary.json").exists() else {}
+    base = (
+        json.loads((run / "base/summary.json").read_text(encoding="utf-8"))
+        if (run / "base/summary.json").exists()
+        else {}
+    )
     (run / "base").mkdir(exist_ok=True)
     (run / "base/summary.json").write_text(
-        json.dumps({**base, "sha": base.get("sha", "b" * 40), "wheel_bytes": 20_480, "import_us": 3_000})
+        json.dumps({**base, "sha": base.get("sha", "b" * 40), "wheel_bytes": 20_480, "import_us": 3_000}),
+        encoding="utf-8",
     )
     build_measures(run, wheel, import_us)
     text = rendered(run)
