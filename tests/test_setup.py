@@ -9,6 +9,7 @@ from kixit.core.plan import Kind
 from kixit.core.ports import Repository
 from kixit.recipes.python_lib import classifiers as cls
 from kixit.recipes.python_lib.recipe import OUTLINE, OWNED, PythonLib
+from kixit.recipes.python_lib.versioning import from_tags
 
 RECIPE = PythonLib()
 REPO = Repository("someone", "demo", "main")
@@ -65,7 +66,7 @@ def test_first_run_creates_the_workflows() -> None:
         "pyproject.toml": Kind.UPDATE,
     }
     # nothing configured: the linter and the type checker the CI runs are written into the project
-    assert files.files["pyproject.toml"] == INDEPENDENT + "\n[tool.ruff]\n\n[tool.ty]\n"
+    assert files.files["pyproject.toml"] == from_tags(INDEPENDENT + "\n[tool.ruff]\n\n[tool.ty]\n")
     ci = files.files[CI]
     assert f"mde-pach/kixit/.github/workflows/python-checks.yml@{'a' * 40} # v0.1.0" in ci
 

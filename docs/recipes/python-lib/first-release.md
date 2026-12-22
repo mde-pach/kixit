@@ -23,11 +23,14 @@ fields filled in.
 
 ## Tag a release
 
-On a commit of the default branch whose CI passed, set `version` in `pyproject.toml`, then:
+On a commit of the default branch whose CI passed:
 
 ```
 git tag v1.2.0 && git push origin v1.2.0
 ```
+
+The tag is the version: nothing to change before it. (With a build backend other than uv_build or
+hatchling, set `version` in `pyproject.toml` first.)
 
 The release checks that CI passed on that commit and that the tag matches the built version,
 publishes the files to PyPI, and creates the GitHub release with the same files. Its notes come
