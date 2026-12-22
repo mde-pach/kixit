@@ -47,9 +47,10 @@ def test_missing_pythons_are_asked_and_written() -> None:
     run(files, ["3.12", "3.13"], ["linux", "macos"], [], "")
     assert pythons(files) == ["3.12", "3.13"]
     text = files.files["pyproject.toml"]
-    head, rest = UV_INIT.split("\n[build-system]")
-    assert text.startswith(head)  # comments and layout kept
-    assert f"\n[build-system]{rest}" in text
+    head, _ = UV_INIT.split("\n[build-system]")
+    # comments and layout kept; the version from git tags (uv_build can't: hatchling)
+    assert text.startswith(head.replace('version = "0.1.0"  # first\n', 'dynamic = ["version"]\n'))
+    assert tomllib.loads(text)["build-system"]["build-backend"] == "hatchling.build"
     second_run_changes_nothing(files)
 
 
@@ -89,7 +90,7 @@ def test_missing_name_is_asked_until_valid_and_written() -> None:
     )
     files = MemoryFiles({"pyproject.toml": text})
     planned = run(files, "not valid!", "good-name", ["3.12"], ["linux"], [], "")
-    assert (table(files)["name"], table(files)["version"]) == ("good-name", "0.1.0")
+    assert (table(files)["name"], table(files)["dynamic"]) == ("good-name", ["version"])
     assert "[project]  # the library\n" in files.files["pyproject.toml"]
     assert "good-name" in files.files[".github/workflows/release.yml"]
     assert planned.answers.choices["name"] == ("good-name",)
@@ -156,12 +157,11 @@ def test_a_project_without_metadata_is_created_and_builds(
 
 
 def test_an_existing_build_backend_is_kept() -> None:
-    hatch = '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
-    files = MemoryFiles({"pyproject.toml": hatch})
+    setuptools = '[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
+    files = MemoryFiles({"pyproject.toml": setuptools})
     run(files)
-    assert (
-        tomllib.loads(files.files["pyproject.toml"])["build-system"] == tomllib.loads(hatch)["build-system"]
-    )
+    build = tomllib.loads(files.files["pyproject.toml"])["build-system"]
+    assert build == tomllib.loads(setuptools)["build-system"]
 
 
 def test_the_pypi_steps_use_the_answered_name() -> None:

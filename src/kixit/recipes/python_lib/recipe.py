@@ -11,7 +11,7 @@ import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
 from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
-from kixit.recipes.python_lib import badges, dependabot, keep, project, tools
+from kixit.recipes.python_lib import badges, dependabot, keep, project, tools, versioning
 from kixit.recipes.python_lib import classifiers as cls
 
 CENTRAL = "mde-pach/kixit"
@@ -92,6 +92,8 @@ class PythonLib:
             found.append(Finding("Package", "no [project] name", "you'll be asked for it", Level.NOTE))
         else:
             found.append(Finding("Package", f"{name} · {backend or 'no build backend'}"))
+        if text and tomllib.loads(text).get("project") is not None:
+            found.append(_version_finding(text, backend))
 
         items = cls.classifiers(text)
         pythons, oses = cls.pythons(items), cls.oses(items)
@@ -351,6 +353,7 @@ class PythonLib:
         if "oses" in answers.choices and set(answers.choices["oses"]) != set(_strs(facts["oses"])):
             text = cls.with_oses(text, answers.choices["oses"])
         text = tools.with_tables(text, _strs(facts["tables"]))
+        text = versioning.from_tags(text)
         if text != facts["pyproject"]:
             files["pyproject.toml"] = text
         if readme:
@@ -484,6 +487,17 @@ def _valid_services(raw: str) -> bool:
     except json.JSONDecodeError:
         return False
     return isinstance(data, dict) and all(isinstance(v, dict) and "image" in v for v in data.values())
+
+
+def _version_finding(text: str, backend: str) -> Finding:
+    if versioning.supported(text):
+        return Finding("Version", "from git tags", "a v1.2.0 tag builds 1.2.0; commits after it, 1.2.1.devN")
+    return Finding(
+        "Version",
+        "in pyproject.toml",
+        f"{backend or 'this build backend'} keeps it there: set it before tagging, the tag must match",
+        Level.NOTE,
+    )
 
 
 def _backend(text: str) -> str:

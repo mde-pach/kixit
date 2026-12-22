@@ -43,7 +43,7 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 
 | Question | Written as |
 |---|---|
-| Name of the library, asked when `[project]` doesn't give one (default: the package's or folder's name) | `name` in `pyproject.toml`, and `version = "0.1.0"` when there is none |
+| Name of the library, asked when `[project]` doesn't give one (default: the package's or folder's name) | `name` in `pyproject.toml` |
 | Python versions the library supports, asked when no classifier says (default: every released version `requires-python` allows, or without it the versions CPython still supports) | classifiers in `pyproject.toml` |
 | Systems the library supports, asked when no `Operating System` classifier says | classifiers in `pyproject.toml` |
 | A compose file to start before the tests | `compose-file` in `ci.yml` |
@@ -61,7 +61,7 @@ Services start on Linux runners only: see [tests that need services](test-servic
 | `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release, and with `mkdocs.yml` puts the site at `/`. |
 | `.github/workflows/upkeep.yml` | Weekly, one pull request for what Dependabot doesn't cover (see [the weekly upkeep](#the-weekly-upkeep)). |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
-| `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
+| `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. With uv_build or hatchling, the version from git tags (see [the version](#the-version)). Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
 | `src/<name>/`, `README.md`, `.gitignore` | Only without a `[project]` table, and only those missing: what `uv init --lib` creates. |
 | `README.md` | Badges under the title: CI, the Python versions and systems from the classifiers, the license. Each run rewrites them, so they follow the classifiers; your other badges and text are left alone. |
 
@@ -80,6 +80,23 @@ Running kixit again rewrites its own lines and keeps these:
 - a part replaced by your own job of the same name, without `uses:`;
 - your own jobs: in `ci.yml` they go before `report`, and the report waits for those you list in
   its `needs`.
+
+## The version
+
+With uv_build or hatchling, the version comes from git tags: a `v1.2.0` tag builds 1.2.0, and the
+commits after it build 1.2.1.devN+g&lt;commit&gt;, so each pull request's packages say what they are.
+Nothing in the repository holds it.
+
+| In `pyproject.toml` | Why |
+|---|---|
+| `dynamic = ["version"]`, no `version` | the build reads it |
+| `[build-system]` hatchling and hatch-vcs | uv_build can't take a version from tags ([astral-sh/uv#14561](https://github.com/astral-sh/uv/issues/14561)): a uv_build project moves to hatchling, its `[tool.uv.build-backend]` layout written as hatchling's |
+| `[tool.hatch.version]` `source = "vcs"` | the version from git; `fallback-version` outside a git repository |
+| `[tool.uv]` `cache-keys` | `uv sync` and `uv run` rebuild the project after each commit or tag, so the installed version follows |
+
+Settings of your own in those tables are kept. Other build backends keep their version in
+`pyproject.toml`: the release checks that the tag matches it. `uv version` can't change a version
+that comes from tags; tag instead.
 
 ## The weekly upkeep
 

@@ -224,3 +224,9 @@ def test_the_called_central_workflows_never_change_name() -> None:
     assert set(EARLIER_GRANTS) >= CALLED | EARLIER  # each with its frozen grant
     present = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
     assert present >= CALLED | EARLIER
+
+
+def test_the_build_sees_the_tags_the_version_comes_from() -> None:
+    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text())
+    (checkout,) = [s for s in build["jobs"]["build"]["steps"] if "actions/checkout" in str(s.get("uses"))]
+    assert checkout["with"]["fetch-depth"] == 0

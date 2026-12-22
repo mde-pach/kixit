@@ -17,6 +17,7 @@ from test_setup import DEFAULTS, kinds, run
 from kixit.core.plan import Kind
 from kixit.recipes.python_lib import classifiers as cls
 from kixit.recipes.python_lib.recipe import OWNED
+from kixit.recipes.python_lib.versioning import from_tags
 
 WORKFLOWS = {OWNED["ci"], OWNED["release"], OWNED["upkeep"]}
 
@@ -132,7 +133,8 @@ def test_the_workflows_are_written(project: Callable[[], MemoryFiles]) -> None:
 def test_clean_pyproject_gets_the_linter_and_type_checker_tables_only() -> None:
     files = clean()
     run(files, *DEFAULTS)
-    assert files.files["pyproject.toml"] == pyproject(cls.OS_INDEPENDENT) + "\n[tool.ruff]\n\n[tool.ty]\n"
+    expected = pyproject(cls.OS_INDEPENDENT) + "\n[tool.ruff]\n\n[tool.ty]\n"
+    assert files.files["pyproject.toml"] == from_tags(expected)
 
 
 def test_clean_project_gets_no_readme() -> None:
@@ -158,17 +160,17 @@ def test_existing_files_kixit_does_not_write_are_left_exactly_as_they_were() -> 
 
 
 def test_existing_pyproject_with_its_tools_configured_is_left_alone() -> None:
+    # only the version moves to git tags
     files = existing()
-    planned = run(files, *DEFAULTS)
-    assert "pyproject.toml" not in kinds(planned)
-    assert files.files["pyproject.toml"] == EXISTING_PYPROJECT
+    run(files, *DEFAULTS)
+    assert files.files["pyproject.toml"] == from_tags(EXISTING_PYPROJECT)
 
 
 def test_existing_pyproject_missing_a_type_checker_gets_only_that_table_at_the_end() -> None:
     text = EXISTING_PYPROJECT.replace("[tool.mypy]\nstrict = true\n\n", "")
     files = MemoryFiles({"pyproject.toml": text})
     run(files, *DEFAULTS)
-    assert files.files["pyproject.toml"] == text + "\n[tool.ty]\n"
+    assert files.files["pyproject.toml"] == from_tags(text + "\n[tool.ty]\n")
 
 
 def test_existing_pyproject_choosing_oses_changes_only_the_os_classifier() -> None:
@@ -178,7 +180,7 @@ def test_existing_pyproject_choosing_oses_changes_only_the_os_classifier() -> No
         '    "Operating System :: OS Independent",\n',
         '    "Operating System :: POSIX :: Linux",\n    "Operating System :: MacOS",\n',
     )
-    assert files.files["pyproject.toml"] == expected
+    assert files.files["pyproject.toml"] == from_tags(expected)
 
 
 def test_existing_readme_gets_the_badges_and_keeps_the_rest() -> None:
