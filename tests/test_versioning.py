@@ -6,6 +6,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from fakes import MemoryFiles
+from test_setup import DEFAULTS, run
 
 from kixit.recipes.python_lib.versioning import from_tags, supported
 
@@ -64,7 +66,7 @@ def test_its_own_choices_are_kept() -> None:
         '[project]\nname = "x"\ndynamic = ["version"]\n\n'
         '[build-system]\nrequires = ["hatchling", "hatch-vcs>=0.4"]\nbuild-backend = "hatchling.build"\n\n'
         '[tool.hatch.version]\nsource = "vcs"\nraw-options = {local_scheme = "no-local-version"}\n\n'
-        '[tool.uv]\ncache-keys = [{git = true}]\n'
+        "[tool.uv]\ncache-keys = [{git = true}]\n"
     )
     assert from_tags(text) == text
 
@@ -127,3 +129,23 @@ def test_the_local_install_follows_commits_and_tags(library: Path) -> None:
     assert installed(library) == "0.4.0"
     git(library, "commit", "-q", "--allow-empty", "-m", "next")
     assert installed(library).startswith("0.4.1.dev1+g")
+
+
+@pytest.mark.parametrize("backend", ["uv_build", "hatchling.build"])
+def test_the_lock_stays_valid(tmp_path: Path, backend: str) -> None:
+    # uv lock --locked, as CI runs it, passes on the files kixit writes
+    requires = "uv_build>=0.8,<0.15" if backend == "uv_build" else "hatchling"
+    text = UV_BUILD.replace('requires = ["uv_build>=0.8,<0.14"]', f'requires = ["{requires}"]').replace(
+        'build-backend = "uv_build"', f'build-backend = "{backend}"'
+    )
+    root = tmp_path / "my-lib"
+    (root / "src/my_lib").mkdir(parents=True)
+    (root / "src/my_lib/__init__.py").write_text("")
+    (root / "pyproject.toml").write_text(text)
+    subprocess.run(["uv", "lock", "-q"], cwd=root, check=True)
+    files = MemoryFiles({"pyproject.toml": text, "uv.lock": (root / "uv.lock").read_text()})
+    run(files, *DEFAULTS)
+    for path in ("pyproject.toml", "uv.lock"):
+        (root / path).write_text(files.files[path])
+    git(root, "init", "-q", "-b", "main")
+    subprocess.run(["uv", "lock", "--locked"], cwd=root, check=True, capture_output=True)

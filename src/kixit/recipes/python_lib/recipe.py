@@ -209,6 +209,7 @@ class PythonLib:
             "offered": offered,
             "gitignore": files.read(".gitignore") is not None,
             "pyproject": text,
+            "lock": files.read("uv.lock") or "",
             "tables": adding,
             "dependabot": dependabot.kept(files.read(OWNED["dependabot"])),
             "oses": oses,
@@ -356,6 +357,10 @@ class PythonLib:
         text = versioning.from_tags(text)
         if text != facts["pyproject"]:
             files["pyproject.toml"] = text
+        lock = str(facts["lock"])
+        if lock and versioning.dynamic(text) and not versioning.dynamic(str(facts["pyproject"])):
+            # what `uv lock` changes when the version becomes dynamic; `uv lock --locked` fails otherwise
+            files["uv.lock"] = versioning.lock_without_version(lock, _name(inspection, answers))
         if readme:
             wanted = badges.badges(slug, cls.pythons(cls.classifiers(text)), list(oses))
             files[readme] = badges.apply(readme_text, wanted)
