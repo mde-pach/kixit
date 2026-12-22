@@ -389,20 +389,78 @@ def test_a_pull_request_says_how_to_try_it(tmp_path: Path, monkeypatch: MonkeyPa
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("HEAD_REPO", "someone/svclib-fork")
     monkeypatch.setenv("PREVIEW_URL", "https://acme.github.io/svclib/pr-preview/pr-12/")
+    monkeypatch.setenv("DOCS", "build")
     text = rendered(run)
     source = f"git+https://github.com/someone/svclib-fork@ae51d82{'0' * 33}"
     assert f'pip install "{source}"' in text
     assert f'uv add "{source}"' in text
-    assert "[Docs preview](https://acme.github.io/svclib/pr-preview/pr-12/)" in text
+    assert "[Preview of this pull request's docs](https://acme.github.io/svclib/pr-preview/pr-12/)" in text
+    # how to try it, then the docs, then the verdict and the rest
+    order = [
+        text.index(s)
+        for s in ("#### Try this pull request", "#### 📖 Docs", "## ✅ Ready to merge", "#### Tests")
+    ]
+    assert order == sorted(order)
     assert text.count("#### Try this pull request") == 1
 
 
-def test_no_docs_preview_line_without_one(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+def test_no_docs_card_without_docs(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("HEAD_REPO", "acme/svclib")
     text = rendered(run)
-    assert "#### Try this pull request" in text
-    assert "Docs preview" not in text
+    assert text.startswith("#### Try this pull request")
+    assert "Docs" not in text
+
+
+def test_a_pull_request_without_docs_changes_says_they_were_not_built(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    monkeypatch.setenv("DOCS", "unchanged")
+    assert "#### 📖 Docs\nNo docs changes in this pull request: not built." in rendered(run)
+
+
+def test_a_failing_docs_build_is_linked_in_the_docs_card(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    monkeypatch.setenv("DOCS", "build")
+    jobs = run / "jobs.jsonl"
+    url = f"{REPO}/actions/runs/7/job/docs"
+    failed = {"name": "docs / site", "conclusion": "failure", "html_url": url}
+    jobs.write_text(jobs.read_text(encoding="utf-8") + "\n" + json.dumps(failed), encoding="utf-8")
+    assert f"#### 📖 Docs\n❌ [The docs build failed]({url})" in rendered(run)
+
+
+def test_the_comment_as_the_run_starts(monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/svclib")
+    monkeypatch.setenv("GITHUB_RUN_ID", "99")
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    monkeypatch.setenv("HEAD_SHA", "f" * 40)
+    monkeypatch.setenv("DOCS", "build")
+    monkeypatch.setenv("LOADER_URL", "https://raw.githubusercontent.com/k/k/abc/loader.svg")
+    text: str = report.render_start()
+    order = [text.index(s) for s in ("#### Try this pull request", "#### 📖 Docs", "#### ⏳ Checks running")]
+    assert order == sorted(order)
+    assert '<img src="https://raw.githubusercontent.com/k/k/abc/loader.svg"' in text
+    assert "Building the preview" in text
+    assert f"[Follow the run]({REPO}/actions/runs/99)" in text
+
+
+@pytest.mark.parametrize(
+    ("changed", "mkdocs", "built"),
+    [
+        (["docs/index.md"], "site_name: x\n", True),
+        (["mkdocs.yml"], "site_name: x\n", True),
+        (["src/x/core.py"], "site_name: x\n", False),
+        (["src/x/core.py"], "site_name: x\nplugins:\n  - mkdocstrings\n", True),
+        (["site/index.md", "docs/index.md"], "site_name: x\ndocs_dir: site\n", True),
+        (["docs/index.md"], "site_name: x\ndocs_dir: 'site/'  # ours\n", False),
+        (["README.md", "tests/test_x.py"], "site_name: x\n", False),
+    ],
+)
+def test_which_changes_build_the_docs(changed: list[str], mkdocs: str, built: bool) -> None:
+    assert report.docs_changed(changed, mkdocs) is built
 
 
 def test_a_push_has_nothing_to_try(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

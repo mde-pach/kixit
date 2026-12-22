@@ -1,5 +1,5 @@
 # actionlint doesn't know these job contexts yet (GitHub fills them in reusable workflows)
 paths:
-  .github/workflows/python-{checks,report}.yml:
+  .github/workflows/python-{checks,report,start}.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined'

@@ -132,9 +132,14 @@ def test_pull_request_docs_are_built_and_previewed_by_ci_for_the_report() -> Non
     workflows = _workflows(docs=True)
     ci = workflows[".github/workflows/ci.yml"]["jobs"]
     assert isinstance(ci, dict)
-    assert {"docs", "preview"} <= set(ci)
-    assert set(ci["report"]["needs"]) == {"checks", "build", "docs", "preview"}
-    assert ci["report"]["with"] == {"preview-url": "${{ needs.preview.outputs.url }}"}
+    assert {"start", "docs", "preview"} <= set(ci)
+    # a pull request that changes no docs skips them
+    assert ci["docs"]["if"] == "needs.start.outputs.docs == 'build'"
+    assert set(ci["report"]["needs"]) == {"start", "checks", "build", "docs", "preview"}
+    assert ci["report"]["with"] == {
+        "preview-url": "${{ needs.preview.outputs.url }}",
+        "docs": "${{ needs.start.outputs.docs }}",
+    }
     # docs.yml no longer previews pull requests, it only removes the preview when one closes
     docs = workflows[".github/workflows/docs.yml"]
     assert docs[True]["pull_request"] == {"types": ["closed"]}  # yaml reads `on` as True
@@ -150,5 +155,5 @@ def test_pull_request_docs_are_built_and_previewed_by_ci_for_the_report() -> Non
 def test_without_docs_ci_has_no_docs_jobs() -> None:
     ci = _workflows(docs=False)[".github/workflows/ci.yml"]["jobs"]
     assert isinstance(ci, dict)
-    assert set(ci) == {"checks", "build", "report"}
+    assert set(ci) == {"start", "checks", "build", "report"}
     assert "with" not in ci["report"]

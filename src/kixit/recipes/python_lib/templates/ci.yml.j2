@@ -20,6 +20,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # posts the PR comment as the run starts; says whether the docs need building
+  start:
+    uses: [[ central ]]/.github/workflows/python-start.yml@[[ pin ]] # v[[ version ]]
+    permissions: {contents: read, pull-requests: write}
+
   checks:
     uses: [[ central ]]/.github/workflows/python-checks.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
@@ -34,7 +39,10 @@ jobs:
     permissions: {contents: read}
 
 [% if docs %]
+  # skipped when a pull request changes no docs
   docs:
+    needs: start
+    if: needs.start.outputs.docs == 'build'
     uses: [[ central ]]/.github/workflows/docs-build.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
@@ -51,12 +59,13 @@ jobs:
   # the check to require on the default branch: it fails when any job above failed
   report:
     if: ${{ !cancelled() }}
-    needs: [checks, build[% if docs %], docs, preview[% endif %]]
+    needs: [start, checks, build[% if docs %], docs, preview[% endif %]]
     uses: [[ central ]]/.github/workflows/python-report.yml@[[ pin ]] # v[[ version ]]
     # pull-requests: write is for the report's comment on the PR
     permissions: {contents: read, actions: read, pull-requests: write}
 [% if docs %]
     with:
       preview-url: ${{ needs.preview.outputs.url }}
+      docs: ${{ needs.start.outputs.docs }}
 [% endif %]
 

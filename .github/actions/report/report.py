@@ -9,6 +9,10 @@ Layout of $REPORT_DIR (python-report.yml fills it):
   base/summary.json          what the last green run on the base branch saved
   changes.diff               `git diff --unified=0` of this change
 It writes the Markdown to stdout and this run's summary.json to $REPORT_DIR.
+
+The comment on a pull request reads, in this order: how to try the pull request, its docs, then the
+verdict and the cards. `report.py start` writes it as the run starts (docs being built, checks
+running); `report.py docs` says whether the pull request's docs need building.
 """
 
 import json
@@ -108,6 +112,8 @@ class Report:
     seconds: int
     head_repo: str = ""
     preview_url: str = ""
+    docs: str = ""  # build, unchanged, or empty without docs
+    docs_failed: str = ""  # the link to the docs job, when it failed
 
     @property
     def lint(self) -> int:
@@ -394,6 +400,8 @@ def read(directory: Path) -> Report:
         seconds=seconds,
         head_repo=env.get("HEAD_REPO", ""),
         preview_url=env.get("PREVIEW_URL", ""),
+        docs=env.get("DOCS", ""),
+        docs_failed=next((u for n, u in failed if n.startswith("docs /")), ""),
     )
 
 
@@ -644,15 +652,36 @@ def rest_card(r: Report) -> str:
     return quote(f"[!TIP]\n#### {title}\n" + "\n".join(lines))
 
 
-def try_card(r: Report) -> str:
-    """How to try this pull request: install its commit, and read its docs preview."""
-    if not r.pull_request or not r.head_repo or not r.sha:
+def try_card(pull_request: bool, head_repo: str, sha: str) -> str:
+    """How to try this pull request: install its commit."""
+    if not pull_request or not head_repo or not sha:
         return ""
-    source = f"git+https://github.com/{r.head_repo}@{r.sha}"
-    lines = ["#### Try this pull request", f'```\npip install "{source}"\nuv add "{source}"\n```']
-    if r.preview_url:
-        lines.append(f"📖 [Docs preview]({r.preview_url})")
-    return "\n".join(lines)
+    source = f"git+https://github.com/{head_repo}@{sha}"
+    return "\n".join(["#### Try this pull request", f'```\npip install "{source}"\nuv add "{source}"\n```'])
+
+
+def docs_card(state: str, *, preview: str = "", failed: str = "", loader: str = "") -> str:
+    """The pull request's docs: being built, not built (nothing changed), its preview, or the failure."""
+    if state == "unchanged":
+        return "#### 📖 Docs\nNo docs changes in this pull request: not built."
+    if state != "build":
+        return ""
+    if loader:
+        return f'#### 📖 Docs\n<img src="{loader}" width="14" height="14" alt=""> Building the preview…'
+    if failed:
+        return f"#### 📖 Docs\n❌ [The docs build failed]({failed})"
+    if preview:
+        return f"#### 📖 Docs\n[Preview of this pull request's docs]({preview})"
+    return "#### 📖 Docs\nBuilt; no preview for this pull request."
+
+
+def docs_changed(changed: list[str], mkdocs: str) -> bool:
+    """Whether the changed files reach the docs: mkdocs.yml, its docs_dir, and Python files when the
+    site documents the code with mkdocstrings."""
+    match = re.search(r"^docs_dir:\s*['\"]?([^'\"\s#]+)", mkdocs, re.MULTILINE)
+    folder = (match[1] if match else "docs").strip("/") + "/"
+    code = "mkdocstrings" in mkdocs
+    return any(p == "mkdocs.yml" or p.startswith(folder) or (code and p.endswith(".py")) for p in changed)
 
 
 def other_card(r: Report) -> str:
@@ -666,18 +695,50 @@ def other_card(r: Report) -> str:
 
 def render(r: Report) -> str:
     cards = [
+        try_card(r.pull_request, r.head_repo, r.sha),
+        docs_card(r.docs, preview=r.preview_url, failed=r.docs_failed) if r.pull_request else "",
+        header(r),
         lint_card(r) if r.rules else "",
         other_card(r),
         tests_card(r),
         coverage_card(r, r.coverage) if r.coverage else "",
         rest_card(r),
         *r.sections,
-        try_card(r),
     ]
-    return "\n\n".join([header(r), *(c for c in cards if c)]) + "\n"
+    return "\n\n".join(c for c in cards if c) + "\n"
+
+
+def render_start() -> str:
+    """The comment as the run starts: how to try the pull request, the docs being built, checks running."""
+    env = os.environ
+    run = f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/{env.get('GITHUB_REPOSITORY', '')}"
+    run += f"/actions/runs/{env.get('GITHUB_RUN_ID', '')}"
+    cards = [
+        try_card(True, env.get("HEAD_REPO", ""), env.get("HEAD_SHA", "")),
+        docs_card(env.get("DOCS", ""), loader=env.get("LOADER_URL", "")),
+        f"#### ⏳ Checks running\n[Follow the run]({run})",
+    ]
+    return "\n\n".join(c for c in cards if c) + "\n"
+
+
+def docs_state() -> str:
+    """For GITHUB_OUTPUT: build, unchanged (a pull request that changes no docs), or empty without docs."""
+    env = os.environ
+    if not Path("mkdocs.yml").is_file():
+        return ""
+    if env.get("GITHUB_EVENT_NAME") != "pull_request":
+        return "build"
+    changed = [line for line in env.get("CHANGED", "").splitlines() if line]
+    return "build" if docs_changed(changed, Path("mkdocs.yml").read_text(encoding="utf-8")) else "unchanged"
 
 
 def main() -> None:
+    if sys.argv[1:] == ["start"]:
+        sys.stdout.write(render_start())
+        return
+    if sys.argv[1:] == ["docs"]:
+        sys.stdout.write(f"docs={docs_state()}\n")
+        return
     directory = Path(os.environ.get("REPORT_DIR", ".report"))
     report = read(directory)
     (directory / "summary.json").write_text(json.dumps(report.summary()))

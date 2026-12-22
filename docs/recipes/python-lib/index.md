@@ -81,29 +81,33 @@ Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to 
 
 | Job | Runs |
 |---|---|
+| `start / start` | on pull requests, posts the comment as the run starts; says whether the docs need building |
 | `checks / plan` | reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system) |
 | `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
 | `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix; coverage on the newest Python on Linux |
-| `docs / site`, `preview / preview` | with `mkdocs.yml`: `mkdocs build --strict`; on pull requests from the same repository, the preview |
+| `docs / site`, `preview / preview` | with `mkdocs.yml`: `mkdocs build --strict`, then on pull requests from the same repository the preview. Skipped on a pull request that changes neither `mkdocs.yml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings). |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |
 | `report / report` | the report; fails when any other job failed |
 
 ## The report
 
-Written to the run's summary and, on pull requests from the same repository, to one comment the CI
-edits on every run. Pull requests from forks and from Dependabot get a read-only token, so their
+Written to the run's summary and, on pull requests from the same repository, to one comment: posted
+as the run starts, rewritten when it ends. Pull requests from forks and from Dependabot get a read-only token, so their
 report is on the run's page only.
 
-It shows:
+On a pull request it reads, in this order:
 
+- how to try it: `pip install` and `uv add` lines for the pull request's commit;
+- its docs: a loader while they build, then the link to their preview (or the failed build); or
+  that they weren't built because the pull request changes no docs;
 - a verdict, and chips for tests, coverage, lint and duration, each compared with the last green
   run on the base branch: green when good, orange when it could be better, red when it failed;
 - one line per Python version, with a chip per system linking to its job;
 - a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;
-- the sections your own jobs add (see [add a section to the report](report-section.md));
-- on pull requests, how to try them: `pip install` and `uv add` lines for the pull request's commit,
-  and the link to its docs preview when one was published. It's the only comment the CI writes.
+- the sections your own jobs add (see [add a section to the report](report-section.md)).
+
+It's the only comment the CI writes.
 
 Coverage uses coverage's own settings from `pyproject.toml`: `[tool.coverage.run]` decides what's
 measured, and `[tool.coverage.report] fail_under` is the limit below which the coverage chip is red.
