@@ -16,6 +16,8 @@ jobs:
     permissions: {contents: read}
     outputs:
       version: ${{ steps.version.outputs.version }}
+    # nothing to build when a pull request closes (ci.yml then runs only to remove the docs preview)
+    if: github.event.action != 'closed'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}

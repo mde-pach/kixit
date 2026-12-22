@@ -7,6 +7,13 @@ name: python-report
 on:
   workflow_call:
     inputs:
+      needs:
+        description: >-
+          toJSON(needs) of the calling job: the results and outputs of every job it waits for (the
+          docs part's state and preview address among them), so the caller never wires outputs one by one
+        type: string
+        default: ""
+      # read when the caller passes no needs (ci.yml files written before kixit 0.3)
       preview-url:
         description: Address of the docs preview of this pull request, when one was published
         type: string
@@ -22,6 +29,8 @@ jobs:
   report:
     runs-on: ubuntu-latest
     permissions: {contents: read, actions: read, pull-requests: write}
+    # a pull request that closes only has its docs preview removed
+    if: github.event.action != 'closed'
     env:
       REPORT_DIR: ${{ github.workspace }}/.report
       GH_TOKEN: ${{ github.token }}
@@ -73,6 +82,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PREVIEW_URL: ${{ inputs.preview-url }}
           DOCS: ${{ inputs.docs }}
+          NEEDS: ${{ inputs.needs }}
         run: |
           python3 .kixit/.github/actions/report/report.py > .report/report.md
           cat .report/report.md >> "$GITHUB_STEP_SUMMARY"

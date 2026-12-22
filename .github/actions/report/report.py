@@ -342,6 +342,17 @@ def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
     return Coverage(round(report["totals"]["percent_covered"], 1), limit, new, covered, uncovered)
 
 
+def part_outputs(needs: str, part: str) -> dict[str, Any]:
+    """The outputs of one job the report waits for, from the caller's toJSON(needs)."""
+    try:
+        loaded = json.loads(needs) if needs else {}
+    except json.JSONDecodeError:
+        return {}
+    job = loaded.get(part) if isinstance(loaded, dict) else None
+    outputs = job.get("outputs") if isinstance(job, dict) else None
+    return outputs if isinstance(outputs, dict) else {}
+
+
 def read(directory: Path) -> Report:
     env = os.environ
     repo = f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/{env.get('GITHUB_REPOSITORY', '')}"
@@ -368,6 +379,7 @@ def read(directory: Path) -> Report:
             failed.append((name, url))
     data = directory / "data"
     tests = read_tests(data, cells)
+    docs_part = part_outputs(env.get("NEEDS", ""), "docs")
     diff = (
         (directory / "changes.diff").read_text(encoding="utf-8")
         if (directory / "changes.diff").exists()
@@ -399,8 +411,8 @@ def read(directory: Path) -> Report:
         base=json.loads(base_file.read_text(encoding="utf-8")) if base_file.exists() else None,
         seconds=seconds,
         head_repo=env.get("HEAD_REPO", ""),
-        preview_url=env.get("PREVIEW_URL", ""),
-        docs=env.get("DOCS", ""),
+        preview_url=str(docs_part.get("url") or env.get("PREVIEW_URL", "")),
+        docs=str(docs_part.get("state") or env.get("DOCS", "")),
         docs_failed=next((u for n, u in failed if n.startswith("docs /")), ""),
     )
 

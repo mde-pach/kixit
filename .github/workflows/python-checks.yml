@@ -1,5 +1,7 @@
 # Central checks for a pure-Python library: lint, types, and tests on every Python × OS
-# the project's classifiers claim. Called from the library's ci.yml, pinned to a commit.
+# the project's classifiers claim. On a pull request, it also posts the comment the report rewrites
+# at the end. Called from the library's ci.yml, pinned to a commit. Nothing runs when a pull request
+# closes: ci.yml then runs only for the docs part, which removes the preview.
 name: python-checks
 on:
   workflow_call:
@@ -28,9 +30,45 @@ on:
 permissions: {}
 
 jobs:
+  # posts the PR comment as the run starts: how to try the PR, its docs, the checks running
+  start:
+    runs-on: ubuntu-latest
+    permissions: {contents: read, pull-requests: write}
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: mkdocs.yml, sparse-checkout-cone-mode: false}
+      # kixit's own actions, at the commit this workflow was called at
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kixit
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Do the docs need building
+        id: docs
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then
+            CHANGED=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+            export CHANGED
+          fi
+          python3 .kixit/.github/actions/report/report.py docs | tee -a "$GITHUB_OUTPUT"
+      - name: Comment on the PR
+        continue-on-error: true
+        uses: ./.kixit/.github/actions/comment
+        with:
+          docs: ${{ steps.docs.outputs.docs }}
+          kixit: ${{ job.workflow_repository }}/${{ job.workflow_sha }}
+
   plan:
     runs-on: ubuntu-latest
     permissions: {contents: read}
+    if: github.event.action != 'closed'
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       newest: ${{ steps.plan.outputs.newest }}

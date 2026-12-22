@@ -11,7 +11,7 @@ import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
 from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
-from kixit.recipes.python_lib import badges, dependabot, project, tools
+from kixit.recipes.python_lib import badges, dependabot, keep, project, tools
 from kixit.recipes.python_lib import classifiers as cls
 
 CENTRAL = "mde-pach/kixit"
@@ -19,10 +19,13 @@ WORKFLOWS = ".github/workflows"
 OWNED = {
     "ci": f"{WORKFLOWS}/ci.yml",
     "release": f"{WORKFLOWS}/release.yml",
-    "docs": f"{WORKFLOWS}/docs.yml",
-    "versions": f"{WORKFLOWS}/python-versions.yml",
+    "upkeep": f"{WORKFLOWS}/upkeep.yml",
     "dependabot": ".github/dependabot.yml",
 }
+# what kixit wrote before 0.3: docs.yml's work moved into ci.yml's docs part, python-versions.yml
+# became upkeep.yml. Removed when kixit wrote them.
+RETIRED = (f"{WORKFLOWS}/docs.yml", f"{WORKFLOWS}/python-versions.yml")
+WRITTEN = ("ci", "release", "upkeep")  # the workflows kixit merges into the library's version
 COMPILED_BACKENDS = ("maturin", "scikit_build_core", "mesonpy")
 README_FILES = ("README.md",)
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
@@ -189,6 +192,7 @@ class PythonLib:
             for p in files.glob(f"{WORKFLOWS}/*.y*ml")
             if p not in OWNED.values() and not _owned(files.read(p))
         ]
+        retired = [p for p in RETIRED if _owned(files.read(p))]
         for path in foreign:
             found.append(Finding("Existing CI", path, "not written by kixit", Level.WARN))
         if any(f.level is Level.BLOCK for f in found):  # nothing will be asked or added
@@ -208,6 +212,8 @@ class PythonLib:
             "changelog": changelog,
             "compose": compose,
             "foreign": foreign,
+            "retired": retired,
+            "existing": {OWNED[k]: files.read(OWNED[k]) for k in WRITTEN},
             "readme": readme,
             "readme_text": files.read(readme) if readme else "",
             "on_pypi": on_pypi,
@@ -299,24 +305,28 @@ class PythonLib:
         slug: str | None,
     ) -> dict[str, str | None]:
         facts = inspection.facts
-        context = {
+        context: dict[str, object] = {
             "central": CENTRAL,
             "pin": pin,
             "version": version,
             "branch": branch,
             "name": _name(inspection, answers),
-            "docs": bool(facts["docs"]),
-            "changelog": bool(facts["changelog"]),
         }
         oses = answers.choices.get("oses") or tuple(_strs(facts["oses"]))
         context["answers"] = _answer_lines(answers, oses)
+        existing = facts["existing"]
+        assert isinstance(existing, dict)
         files: dict[str, str | None] = {}
-        for key, path in OWNED.items():
-            if key == "docs" and not facts["docs"]:
-                files[path] = None
-                continue
-            files[path] = _env().get_template(f"{key}.yml.j2").render(context)
-        files[OWNED["dependabot"]] = (files[OWNED["dependabot"]] or "") + str(facts["dependabot"])
+        for key in WRITTEN:
+            path = OWNED[key]
+            rendered = _env().get_template(f"{key}.yml.j2").render(context)
+            # the answers are asked again (--customise) or read back: kixit's, not kept as edits
+            files[path] = keep.merge(rendered, existing.get(path), CENTRAL, {"checks": INPUTS})
+        files[OWNED["dependabot"]] = _env().get_template("dependabot.yml.j2").render(context) + str(
+            facts["dependabot"]
+        )
+        for path in _strs(facts["retired"]):
+            files[path] = None
         text = str(facts["pyproject"])
         readme, readme_text = str(facts["readme"]), str(facts["readme_text"])
         pythons = answers.choices.get("pythons", ())

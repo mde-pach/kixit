@@ -25,6 +25,4 @@ report:
 The report adds each section as it is, after its own cards, ordered by artifact name. Using the
 same alert-card shape (`> [!NOTE]`, a `####` title, short bullets) keeps it consistent.
 
-!!! note
-    Running `uvx kixit python-lib` again rewrites `ci.yml`, including the report's `needs`; check
-    the diff before confirming.
+Running `uvx kixit python-lib` again keeps the job where it is and in the report's `needs`.

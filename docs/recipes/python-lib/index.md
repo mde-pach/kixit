@@ -57,16 +57,29 @@ Services start on Linux runners only: see [tests that need services](test-servic
 
 | File | What it does |
 |---|---|
-| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch: lint, tests, build, report; with `mkdocs.yml`, the docs too, and a preview of each pull request's docs at `/pr-preview/pr-N/`. |
-| `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release. |
-| `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch. Removes a pull request's preview when it closes. |
-| `.github/workflows/python-versions.yml` | Weekly: tests the newest CPython and, if green, opens a pull request adding its classifier. |
+| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch, four parts: `checks` (lint, types, tests), `build`, `docs`, and `report`. With `mkdocs.yml`, the docs part builds the site, previews each pull request's docs at `/pr-preview/pr-N/` (removed when it closes) and publishes the default branch's at `/main/`; without it, it does nothing. |
+| `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release, and with `mkdocs.yml` puts the site at `/`. |
+| `.github/workflows/upkeep.yml` | Weekly: finds what the library could take in, tests it with `ci.yml`, and opens one pull request. Today: a newer CPython, whose classifier it adds when the tests pass. |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
 | `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
 | `src/<name>/`, `README.md`, `.gitignore` | Only without a `[project]` table, and only those missing: what `uv init --lib` creates. |
 | `README.md` | Badges under the title: CI, the Python versions and systems from the classifiers, the license. Each run rewrites them, so they follow the classifiers; your other badges and text are left alone. |
 
-Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to a commit.
+Each workflow calls kixit's shared workflows in `mde-pach/kixit`, pinned to one commit that
+Dependabot moves. These files don't depend on what the library has (docs, a changelog, its Pythons):
+the shared workflows read that on every run. So they stay as they are, and recipe improvements
+arrive with the Dependabot pull request that moves the pin. Files written before kixit 0.3
+(`docs.yml`, `python-versions.yml`, the `start` and `preview` jobs) are replaced on the next run.
+
+### What's yours in them
+
+Running kixit again rewrites its own lines and keeps these:
+
+- the `with:` values of a part, the answers among them;
+- an `if:` on a part, to switch it off (`if: false`);
+- a part replaced by your own job of the same name, without `uses:`;
+- your own jobs: in `ci.yml` they go before `report`, and the report waits for those you list in
+  its `needs`.
 
 ## Repository settings
 
@@ -74,18 +87,19 @@ Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to 
 |---|---|
 | Environment `pypi` | deployments from `v*` tags only |
 | Ruleset `kixit` | the default branch requires the `report / report` check |
-| Actions may open pull requests | on (for `python-versions.yml`) |
+| Actions may open pull requests | on (for `upkeep.yml`) |
 | Pages | the `gh-pages` branch, with `mkdocs.yml` only |
 
 ## CI jobs
 
 | Job | Runs |
 |---|---|
-| `start / start` | on pull requests, posts the comment as the run starts; says whether the docs need building |
+| `checks / start` | on pull requests, posts the comment as the run starts |
 | `checks / plan` | reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system) |
 | `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
 | `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix; coverage on the newest Python on Linux |
-| `docs / site`, `preview / preview` | with `mkdocs.yml`: `mkdocs build --strict`, then on pull requests from the same repository the preview. Skipped on a pull request that changes neither `mkdocs.yml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings). |
+| `docs / decide`, `docs / site` | with `mkdocs.yml`: `mkdocs build --strict`. Skipped on a pull request that changes neither `mkdocs.yml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings). |
+| `docs / preview`, `docs / deploy`, `docs / remove` | the pull request's preview (same repository only), the default branch's site at `/main/`, the preview removed when the pull request closes |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |
 | `report / report` | the report; fails when any other job failed |
 

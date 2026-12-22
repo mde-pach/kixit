@@ -18,7 +18,7 @@ from kixit.core.plan import Kind
 from kixit.recipes.python_lib import classifiers as cls
 from kixit.recipes.python_lib.recipe import OWNED
 
-WORKFLOWS = {OWNED["ci"], OWNED["release"], OWNED["versions"]}
+WORKFLOWS = {OWNED["ci"], OWNED["release"], OWNED["upkeep"]}
 
 EXISTING_PYPROJECT = """\
 # the demo library

@@ -385,6 +385,22 @@ def test_a_clean_lint_names_the_tools_that_ran(tmp_path: Path, monkeypatch: Monk
     assert "> - **Lint** ruff, black and mypy clean" in text
 
 
+def test_the_docs_state_and_preview_come_from_the_callers_needs(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    needs = {
+        "checks": {"result": "success", "outputs": {}},
+        "docs": {"result": "success", "outputs": {"state": "build", "url": "https://p/pr-3/"}},
+    }
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert "[Preview of this pull request's docs](https://p/pr-3/)" in rendered(run)
+    needs["docs"]["outputs"] = {"state": "unchanged", "url": ""}
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert "No docs changes in this pull request: not built." in rendered(run)
+
+
 def test_a_pull_request_says_how_to_try_it(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     run = given_run(tmp_path, monkeypatch, failing=False)
     monkeypatch.setenv("HEAD_REPO", "someone/svclib-fork")

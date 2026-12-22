@@ -60,7 +60,7 @@ def test_first_run_creates_the_workflows() -> None:
     assert kinds(planned) == {
         OWNED["ci"]: Kind.CREATE,
         OWNED["release"]: Kind.CREATE,
-        OWNED["versions"]: Kind.CREATE,
+        OWNED["upkeep"]: Kind.CREATE,
         OWNED["dependabot"]: Kind.CREATE,
         "pyproject.toml": Kind.UPDATE,
     }
@@ -89,23 +89,13 @@ def test_second_run_changes_nothing_and_asks_nothing() -> None:
     assert prompter.asked == []
 
 
-def test_docs_workflow_only_with_mkdocs() -> None:
-    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "mkdocs.yml": "site_name: demo\n"})
-    assert kinds(run(files, *DEFAULTS))[OWNED["docs"]] is Kind.CREATE
-
-
-def test_docs_workflow_removed_when_mkdocs_goes_away() -> None:
-    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "mkdocs.yml": "site_name: demo\n"})
+@pytest.mark.parametrize("added", ["mkdocs.yml", "CHANGELOG.md"])
+def test_adding_docs_or_a_changelog_changes_no_workflow(added: str) -> None:
+    # the central parts find them on each run: the library's workflow files stay as they are
+    files = MemoryFiles({"pyproject.toml": INDEPENDENT})
     run(files, *DEFAULTS)
-    files.remove("mkdocs.yml")
-    assert kinds(run(files))[OWNED["docs"]] is Kind.REMOVE
-    assert OWNED["docs"] not in files.files
-
-
-def test_changelog_feeds_release_notes() -> None:
-    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "CHANGELOG.md": "# Changelog\n"})
-    run(files, *DEFAULTS)
-    assert "changelog: 'CHANGELOG.md'" in files.files[OWNED["release"]]
+    files.write(added, "site_name: demo\n" if added == "mkdocs.yml" else "# Changelog\n")
+    assert not [p for p in kinds(run(files)) if p.startswith(".github/")]
 
 
 def test_service_answers_are_written_into_the_answers_block() -> None:
@@ -168,11 +158,13 @@ def test_a_ci_yml_not_calling_kixit_is_a_first_run() -> None:
     ]
 
 
-def test_hand_edits_outside_the_answers_block_are_replaced() -> None:
+def test_hand_edits_to_the_parts_own_lines_are_replaced() -> None:
     files = MemoryFiles({"pyproject.toml": INDEPENDENT})
     run(files, *DEFAULTS)
     original = files.files[CI]
-    files.files[CI] = original.replace("needs: [start, checks, build]", "needs: [checks]")
+    files.files[CI] = original.replace("needs: [checks, build, docs]", "needs: [checks]").replace(
+        "permissions: {contents: read}\n", "permissions: {contents: write}\n"
+    )
     assert kinds(run(files)) == {CI: Kind.UPDATE}
     assert files.files[CI] == original
 
