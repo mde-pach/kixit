@@ -91,6 +91,22 @@ class Coverage:
 
 
 @dataclass
+class Vulnerable:
+    name: str
+    version: str
+    fix: str  # the first version fixing every advisory ('' when none does yet)
+    ids: list[str]
+
+
+@dataclass
+class Deprecation:
+    category: str
+    message: str
+    where: str  # path:line, in the repository when it's there
+    count: int
+
+
+@dataclass
 class Report:
     repo: str
     sha: str
@@ -115,6 +131,9 @@ class Report:
     docs: str = ""  # build, unchanged, or empty without docs
     docs_failed: str = ""  # the link to the docs job, when it failed
     api: dict[str, Any] | None = None  # api.py's comparison of the public API
+    vulnerable: list[Vulnerable] = field(default_factory=list)
+    unmaintained: list[str] = field(default_factory=list)  # archived or quarantined projects
+    deprecations: list[Deprecation] = field(default_factory=list)
 
     @property
     def lint(self) -> int:
@@ -359,6 +378,81 @@ def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
     return Coverage(round(report["totals"]["percent_covered"], 1), limit, new, covered, uncovered)
 
 
+WARNINGS = ("DeprecationWarning", "PendingDeprecationWarning", "FutureWarning")
+
+
+def read_deprecations(data: Path, root: Path) -> list[Deprecation]:
+    """The deprecation warnings the tests raised (pytest-reportlog's log), the same one counted once."""
+    found: dict[tuple[str, str, str], Deprecation] = {}
+    for log in sorted(data.glob("report-tests-*/pytest-log.jsonl")):
+        for line in log.read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("$report_type") != "WarningMessage" or entry.get("category") not in WARNINGS:
+                continue
+            where = _where(str(entry.get("filename", "")), root) + (
+                f":{entry['lineno']}" if entry.get("lineno") else ""
+            )
+            key = (entry["category"], str(entry.get("message", "")), where)
+            if key in found:
+                found[key].count += 1
+            else:
+                found[key] = Deprecation(entry["category"], str(entry.get("message", "")), where, 1)
+    return sorted(found.values(), key=lambda d: (-d.count, d.where))
+
+
+def _where(filename: str, root: Path) -> str:
+    """A warning's file: in the repository when it's there, else from site-packages on."""
+    path = filename.replace("\\", "/")
+    try:
+        return Path(path).relative_to(root).as_posix()
+    except ValueError:
+        pass
+    mapped = in_repo(path, root)
+    if mapped != path:
+        return mapped
+    _, inside, rest = path.partition("site-packages/")
+    return f"site-packages/{rest}" if inside else path
+
+
+def read_audit(path: Path) -> tuple[list[Vulnerable], list[str]]:
+    """uv audit's findings: each vulnerable package with its first full fix, and unmaintained ones."""
+    if not path.exists():
+        return [], []
+    try:
+        audit = json.loads(path.read_text(encoding="utf-8") or "{}")
+    except json.JSONDecodeError:
+        return [], []
+    packages: dict[str, Vulnerable] = {}
+    unfixed: set[str] = set()
+    for item in audit.get("vulnerabilities") or []:
+        dependency = item.get("dependency", {})
+        name, version = str(dependency.get("name", "")), str(dependency.get("version", ""))
+        found = packages.setdefault(name, Vulnerable(name, version, "", []))
+        found.ids.append(str(item.get("display_id") or item.get("id", "")))
+        fixes = sorted(_release(f) for f in item.get("fix_versions") or [] if _release(f) > _release(version))
+        if not fixes:
+            unfixed.add(name)
+        elif not found.fix or fixes[0] > _release(found.fix):
+            found.fix = ".".join(map(str, fixes[0]))
+    for name in unfixed:
+        packages[name].fix = ""
+    statuses = audit.get("adverse_statuses") or []
+    unmaintained = [
+        str((s.get("dependency") or {}).get("name") or s.get("name") or s) if isinstance(s, dict) else str(s)
+        for s in statuses
+    ]
+    return sorted(packages.values(), key=lambda v: v.name.lower()), unmaintained
+
+
+def _release(version: str) -> tuple[int, ...]:
+    """A version's release numbers, enough to order fixes (report.py runs without packaging)."""
+    numbers = re.findall(r"\d+", version.split("+")[0])
+    return tuple(int(n) for n in numbers[:4]) or (0,)
+
+
 def part_outputs(needs: str, part: str) -> dict[str, Any]:
     """The outputs of one job the report waits for, from the caller's toJSON(needs)."""
     try:
@@ -402,6 +496,7 @@ def read(directory: Path) -> Report:
         if (directory / "changes.diff").exists()
         else ""
     )
+    vulnerable, unmaintained = read_audit(directory / "audit.json")
     base_file = directory / "base" / "summary.json"
     started = run.get("run_started_at")
     seconds = int((datetime.now(UTC) - datetime.fromisoformat(started)).total_seconds()) if started else 0
@@ -434,6 +529,9 @@ def read(directory: Path) -> Report:
         api=json.loads((directory / "api.json").read_text(encoding="utf-8"))
         if (directory / "api.json").exists()
         else None,
+        vulnerable=vulnerable,
+        unmaintained=unmaintained,
+        deprecations=read_deprecations(data, Path.cwd()),
     )
 
 
@@ -705,6 +803,51 @@ def api_card(r: Report, api: dict[str, Any]) -> str:
     return quote(f"[!{kind}]\n#### API · {title}\n{body}".rstrip())
 
 
+DEPRECATION_ROWS = 100  # the PR comment's size is limited: the run's summary has them all
+
+
+def dependencies_card(r: Report) -> str:
+    """Known vulnerabilities in the lock, unmaintained projects, and the deprecations the tests met.
+    Informative: the weekly upkeep fixes what it can."""
+    titles, bullets, details = [], [], []
+    if r.vulnerable:
+        n = len(r.vulnerable)
+        titles.append(f"{n} vulnerable")
+        bullets += [
+            f"- **{code(v.name)} {v.version}**: "
+            + (f"fixed in {v.fix}" if v.fix else "no fixed version yet")
+            + f" ({', '.join(v.ids)})"
+            for v in r.vulnerable
+        ]
+    if r.unmaintained:
+        titles.append(f"{len(r.unmaintained)} unmaintained")
+        names = ", ".join(code(u) for u in r.unmaintained)
+        bullets.append(f"- archived or quarantined on the index: {names}")
+    if r.deprecations:
+        n = sum(d.count for d in r.deprecations)
+        titles.append(f"{n} deprecation warning{'s' * (n != 1)}")
+        rows = "| Warning | Where | Times |\n|---|---|---|\n" + "\n".join(
+            f"| {d.category}: {d.message.replace('|', '\\|').splitlines()[0] if d.message else ''} "
+            f"| {_deprecation_where(r, d.where)} | {d.count} |"
+            for d in r.deprecations[:DEPRECATION_ROWS]
+        )
+        extra = len(r.deprecations) - DEPRECATION_ROWS
+        rows += f"\n\n{extra} more in the run's summary." if extra > 0 else ""
+        details.append(dropdown(f"Deprecations ({len(r.deprecations)} different)", rows))
+    kind = "WARNING" if r.vulnerable else "NOTE"
+    body = "\n".join(bullets) + "".join(f"\n\n{d}" for d in details)
+    return quote(f"[!{kind}]\n#### Dependencies · {', '.join(titles)}\n{body}".rstrip())
+
+
+def _deprecation_where(r: Report, where: str) -> str:
+    path, _, line = where.rpartition(":")
+    if not line.isdigit():
+        path, line = where, ""
+    if path.startswith(("site-packages/", "/")) or not path:
+        return code(where)
+    return link(r, path, int(line)) if line else code(path)
+
+
 def _breakage(r: Report, b: dict[str, str]) -> str:
     path, _, line = b.get("path", "").partition(":")
     where = link(r, path, int(line)) if path and line.isdigit() else code(path) if path else ""
@@ -786,6 +929,7 @@ def render(r: Report) -> str:
         tests_card(r),
         coverage_card(r, r.coverage) if r.coverage else "",
         api_card(r, r.api) if r.api else "",
+        dependencies_card(r) if r.vulnerable or r.unmaintained or r.deprecations else "",
         rest_card(r),
         *r.sections,
     ]

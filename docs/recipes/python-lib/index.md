@@ -170,6 +170,10 @@ On a pull request it reads, in this order:
   summary shows the next release. It's read with [griffe](https://mkdocstrings.github.io/griffe/),
   from the packages under `src/` (else at the top level); public means not starting with `_`, and
   `__all__` when a module has one;
+- the Dependencies card: known vulnerabilities in `uv.lock` (`uv audit`), with the first version
+  fixing each; dependencies archived or quarantined on the index; and every deprecation warning the
+  tests met (on the newest Python, Linux), counted once per place, in a dropdown. It informs: the
+  weekly upkeep fixes what it can;
 - the sections your own jobs add (see [add a section to the report](report-section.md)).
 
 It's the only comment the CI writes.

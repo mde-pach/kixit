@@ -309,6 +309,83 @@ def test_a_failing_docs_example_is_a_failing_test(tmp_path: Path, monkeypatch: M
     assert "[CodeFence#1][line:5]" in rendered(run)
 
 
+def warning(category: str, message: str, filename: str, lineno: int) -> str:
+    # the line pytest-reportlog 1.0.0 writes
+    return json.dumps(
+        {
+            "category": category,
+            "filename": filename,
+            "lineno": lineno,
+            "message": message,
+            "$report_type": "WarningMessage",
+            "when": "runtest",
+            "location": None,
+        }
+    )
+
+
+def test_the_dependencies_card(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    audit = {
+        "summary": {},
+        "vulnerabilities": [
+            {
+                "dependency": {"name": "requests", "version": "2.25.0"},
+                "id": "GHSA-1",
+                "display_id": "PYSEC-1",
+                "fix_versions": ["2.31.0"],
+            },
+            {
+                "dependency": {"name": "requests", "version": "2.25.0"},
+                "id": "GHSA-2",
+                "display_id": "PYSEC-2",
+                "fix_versions": ["2.32.4", "2.33.0"],
+            },
+            {"dependency": {"name": "idna", "version": "2.10"}, "id": "GHSA-3", "fix_versions": []},
+        ],
+        "adverse_statuses": [{"dependency": {"name": "oldlib"}, "status": "archived"}],
+    }
+    (run / "audit.json").write_text(json.dumps(audit), encoding="utf-8")
+    (tmp_path / "src/svclib").mkdir(parents=True, exist_ok=True)
+    log = [
+        warning(
+            "DeprecationWarning", "datetime.utcnow() is deprecated", str(tmp_path / "src/svclib/io.py"), 7
+        ),
+        warning(
+            "DeprecationWarning", "datetime.utcnow() is deprecated", str(tmp_path / "src/svclib/io.py"), 7
+        ),
+        warning(
+            "FutureWarning",
+            "the default will change",
+            "/home/runner/work/x/x/.venv/lib/python3.14/site-packages/pandas/core/frame.py",
+            12,
+        ),
+        warning("UserWarning", "not a deprecation", str(tmp_path / "src/svclib/io.py"), 9),
+    ]
+    (run / "data/report-tests-3.14-linux/pytest-log.jsonl").write_text("\n".join(log), encoding="utf-8")
+    text = rendered(run)
+    assert (
+        "> [!WARNING]\n> #### Dependencies · 2 vulnerable, 1 unmaintained, 3 deprecation warnings\n" in text
+    )
+    # the first version fixing every advisory
+    assert "> - **`requests` 2.25.0**: fixed in 2.32.4 (PYSEC-1, PYSEC-2)" in text
+    assert "> - **`idna` 2.10**: no fixed version yet (GHSA-3)" in text
+    assert "`oldlib`" in text
+    assert "Deprecations (2 different)" in text
+    assert f"[`src/svclib/io.py:7`]({REPO}/blob/ae51d82{'0' * 33}/src/svclib/io.py#L7) | 2 |" in text
+    assert "`site-packages/pandas/core/frame.py:12`" in text
+    assert "not a deprecation" not in text
+    assert text.startswith("## ✅ Ready to merge")  # informative
+
+
+def test_no_dependency_finding_no_card(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    (run / "audit.json").write_text(
+        json.dumps({"vulnerabilities": [], "adverse_statuses": []}), encoding="utf-8"
+    )
+    assert "#### Dependencies" not in rendered(run)
+
+
 def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     text = rendered(given_run(tmp_path, monkeypatch, failing=True))
     assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")

@@ -86,6 +86,13 @@ jobs:
           # a pull request's checkout is its merge commit: the first parent is the base branch
           if [ "$PULL_REQUEST" = true ]; then BASE_REF=$(git rev-parse HEAD^1); export BASE_REF; fi
           uvx --from griffe==2.5.0 --with packaging==25.0 python .kixit/.github/actions/report/api.py .report/api.json
+      # informative: known vulnerabilities in the locked dependencies (the weekly upkeep fixes them)
+      - name: Audit the dependencies
+        continue-on-error: true
+        run: |
+          if [ -f uv.lock ]; then
+            uv audit --frozen --preview-features audit-command,json-output --output-format json > .report/audit.json || true
+          fi
       - name: Write the report
         env:
           BASE_BRANCH: ${{ github.base_ref || github.ref_name }}

@@ -244,3 +244,12 @@ def test_the_docs_examples_run_apart_from_the_tests() -> None:
     assert "--markdown-docs --markdown-docs-syntax=superfences" in run
     assert "-o addopts=" in run and 'junitxml="$REPORT/junit-docs.xml"' in run
     assert '"$found" -ne 5' in run  # no example: nothing to fail
+
+
+def test_the_report_has_the_dependencies_findings() -> None:
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    run = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")["run"]
+    assert '--report-log="$REPORT/pytest-log.jsonl"' in run  # the coverage cell's warnings
+    report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
+    (audit,) = [s for s in report["jobs"]["report"]["steps"] if s.get("name") == "Audit the dependencies"]
+    assert audit["continue-on-error"] is True and "uv audit --frozen" in audit["run"]
