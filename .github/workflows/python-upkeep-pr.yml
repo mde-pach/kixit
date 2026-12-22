@@ -1,6 +1,11 @@
-# Central weekly upkeep, second half: one PR with what the scan found and the library's own CI
-# accepted. Like Dependabot, for what Dependabot doesn't cover.
+# Central weekly upkeep, second half: one PR, like Dependabot for what Dependabot doesn't cover.
 #   newer CPython: its classifier, when the library's tests passed on it
+#   vulnerable dependencies (uv audit): the lock moved to the first fixed version, and requirements
+#     that still allow the vulnerable one raised; what can't be fixed is listed
+#   the latest kixit, on the files a workflow may change (pyproject.toml, README badges,
+#     dependabot.yml); a change it would make to the workflow files is only described: GitHub lets
+#     no workflow change them
+# Nothing to change: no PR. An earlier PR still open is updated.
 name: python-upkeep-pr
 on:
   workflow_call:
@@ -24,29 +29,82 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      # kixit's own scripts, at the commit this workflow was called at, outside the workspace
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .kixit
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Keep kixit's scripts out of the PR
+        run: mv .kixit "$RUNNER_TEMP/kixit"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with: {enable-cache: false}
       - name: Add the classifiers of the newer Python
-        id: pythons
         if: env.HIGHEST != '' && env.TESTED == 'true'
         run: |
           uvx pyproject-fmt==2.31.6 --max-supported-python "$HIGHEST" pyproject.toml || true
-          echo "title=Support Python $HIGHEST" >> "$GITHUB_OUTPUT"
+          echo "Python $HIGHEST" >> "$RUNNER_TEMP/titles"
+          echo "- **Python $HIGHEST** is out and this library's tests pass on it: its classifier is added, so CI keeps testing it." >> "$RUNNER_TEMP/body.md"
+      - name: Fix vulnerable dependencies
+        env:
+          KIXIT: ${{ runner.temp }}/kixit/.github/actions
+        run: |
+          had_lock=false; [ -f uv.lock ] && had_lock=true
+          uv audit --preview-features audit-command,json-output --output-format json > "$RUNNER_TEMP/audit.json" || true
+          [ "$had_lock" = true ] || rm -f uv.lock
+          (cd "$RUNNER_TEMP" && uv run --no-project --with packaging python "$KIXIT/upkeep/audit.py" audit.json "$GITHUB_WORKSPACE/pyproject.toml")
+          if [ "$had_lock" = true ] && [ -s "$RUNNER_TEMP/upgrades.txt" ]; then
+            mapfile -t upgrades < "$RUNNER_TEMP/upgrades.txt"
+            uv lock "${upgrades[@]}" || echo "- **The lock couldn't take the fixed versions**: \`uv lock\` failed, see the upkeep run." >> "$RUNNER_TEMP/body.md"
+          fi
+          if [ -s "$RUNNER_TEMP/audit.md" ]; then
+            cat "$RUNNER_TEMP/audit.md" >> "$RUNNER_TEMP/body.md"
+            echo "Vulnerable dependencies" >> "$RUNNER_TEMP/titles"
+          fi
+      - name: Apply the latest kixit
+        env:
+          # the commit the library's files call: a pin Dependabot hasn't moved yet isn't a change here
+          KIXIT_PIN: ${{ job.workflow_sha }}
+        run: |
+          before=$(git status --porcelain)
+          if ! uvx kixit@latest python-lib --yes --no-github --path . > "$RUNNER_TEMP/kixit.log" 2>&1; then
+            echo "- **kixit couldn't run** on this repository: see the upkeep run." >> "$RUNNER_TEMP/body.md"
+            cat "$RUNNER_TEMP/kixit.log"; exit 0
+          fi
+          workflows=$(git status --porcelain -- .github/workflows)
+          git checkout -- .github/workflows; git clean -fdq -- .github/workflows
+          version="kixit $(uvx kixit@latest --version 2>/dev/null | tail -1)"
+          if [ "$(git status --porcelain)" != "$before" ]; then
+            echo "- **${version:-kixit}** updates the files below." >> "$RUNNER_TEMP/body.md"
+            echo "${version:-kixit}" >> "$RUNNER_TEMP/titles"
+          fi
+          if [ -n "$workflows" ]; then
+            {
+              echo "- **${version:-kixit}** would also change the workflow files, which no workflow may change: run \`uvx kixit python-lib\` and commit them."
+              echo "$workflows" | awk '{print "  - " $0}'
+            } >> "$RUNNER_TEMP/body.md"
+          fi
+      - name: Describe the PR
+        id: describe
+        run: |
+          titles=$(paste -sd, "$RUNNER_TEMP/titles" 2>/dev/null | sed 's/,/, /g')
+          echo "title=Upkeep${titles:+: $titles}" >> "$GITHUB_OUTPUT"
           {
-            echo "body<<EOF"
-            echo "- **Python $HIGHEST** is out and this library's tests pass on it: its classifier is added, so CI keeps testing it."
-            echo "EOF"
+            echo "body<<KIXIT_BODY_END"
+            echo "Weekly upkeep (the upkeep workflow):"
+            echo
+            cat "$RUNNER_TEMP/body.md" 2>/dev/null || true
+            echo "KIXIT_BODY_END"
           } >> "$GITHUB_OUTPUT"
       - id: pr
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           branch: kixit-upkeep
-          commit-message: ${{ steps.pythons.outputs.title || 'Upkeep' }}
-          title: ${{ steps.pythons.outputs.title || 'Upkeep' }}
-          body: |
-            Weekly upkeep (the upkeep workflow):
-
-            ${{ steps.pythons.outputs.body }}
+          commit-message: ${{ steps.describe.outputs.title }}
+          title: ${{ steps.describe.outputs.title }}
+          body: ${{ steps.describe.outputs.body }}
           delete-branch: true
       - name: Approve the PR's CI run
         if: steps.pr.outputs.pull-request-head-sha != ''
