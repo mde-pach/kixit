@@ -35,6 +35,7 @@ kixit = "kixit.cli.main:run"
 
 [dependency-groups]
 dev = [
+    "actionlint-py>=1.7.12",
     "griffe>=2.5",
     "import-linter>=2.18",
     "mkdocs-material>=9.6",
