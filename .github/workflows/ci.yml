@@ -1,7 +1,12 @@
+# Each part calls a central workflow (its uses: line), pinned to a commit Dependabot moves:
+# improvements arrive with that bump, and this file stays as it is.
+# Yours to change, kept when the setup is run again: the with: values, an `if:` to switch a part off,
+# a part replaced by your own job of the same name, and your own jobs (list them in report's needs).
 name: ci
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # closed: the docs part removes the pull request's preview
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   push:
     branches: ['main']
   merge_group:
@@ -19,47 +24,31 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.pythons }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Each part is granted the most its central jobs may need; each of those jobs takes only what it uses.
 jobs:
-  # posts the PR comment as the run starts; says whether the docs need building
-  start:
-    uses: mde-pach/kixit/.github/workflows/python-start.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
-    permissions: {contents: read, pull-requests: write}
-
+  # lint, types, tests on every Python × system; on a pull request, the comment as the run starts
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
-    permissions: {contents: read}
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
+    permissions: {contents: read, actions: read, pull-requests: write}
     with:
       pythons: ${{ inputs.pythons }}
 
+  # sdist and wheel, checked and smoke-tested
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
     permissions: {contents: read}
 
-  # skipped when a pull request changes no docs
+  # with mkdocs.yml: built on pull requests that change the docs and previewed, removed when they
+  # close; the default branch's at /main/ on gh-pages. Without it, nothing runs.
   docs:
-    needs: start
-    if: needs.start.outputs.docs == 'build'
-    uses: mde-pach/kixit/.github/workflows/docs-build.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
-    # actions: read and pull-requests: write show the build in the PR comment
-    permissions: {contents: read, actions: read, pull-requests: write}
+    uses: mde-pach/kixit/.github/workflows/python-docs.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
+    permissions: {contents: write, actions: read, pull-requests: write}
 
-  # the docs of the pull request, linked from the report; forks and Dependabot get a read-only token
-  preview:
-    needs: docs
-    if: >-
-      github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    uses: mde-pach/kixit/.github/workflows/docs-preview.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
-    permissions: {contents: write, pull-requests: write}
-
-  # the check to require on the default branch: it fails when any job above failed
+  # the check to require on the default branch: it fails when any job it waits for failed
   report:
     if: ${{ !cancelled() }}
-    needs: [start, checks, build, docs, preview]
-    uses: mde-pach/kixit/.github/workflows/python-report.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
-    # pull-requests: write is for the report's comment on the PR
-    permissions: {contents: read, actions: read, pull-requests: write}
+    needs: [checks, build, docs]
+    uses: mde-pach/kixit/.github/workflows/python-report.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
+    permissions: {contents: read, actions: read, checks: read, pull-requests: write}
     with:
-      preview-url: ${{ needs.preview.outputs.url }}
-      docs: ${{ needs.start.outputs.docs }}
-
+      needs: ${{ toJSON(needs) }}

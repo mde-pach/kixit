@@ -1,0 +1,37 @@
+# Weekly, like Dependabot for what Dependabot doesn't cover: finds
+# what the library could take in (a newer CPython…), tests it with this repository's own ci.yml,
+# and opens one PR. The parts call central workflows, pinned to a commit Dependabot moves.
+name: upkeep
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upkeep
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    uses: mde-pach/kixit/.github/workflows/python-upkeep.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
+    permissions: {contents: read}
+
+  # the library's own CI on the newer Pythons: granted what ci.yml's parts are granted
+  test:
+    needs: scan
+    if: needs.scan.outputs.pythons != ''
+    uses: ./.github/workflows/ci.yml
+    permissions: {contents: write, actions: read, checks: read, pull-requests: write}
+    with:
+      pythons: ${{ needs.scan.outputs.pythons }}
+
+  propose:
+    needs: [scan, test]
+    if: ${{ !cancelled() && needs.scan.outputs.changes == 'true' }}
+    uses: mde-pach/kixit/.github/workflows/python-upkeep-pr.yml@b0d66242247b2c625bcc0cb0726fc69bf7db3a9f # v0.2.1
+    # actions: write approves the CI run of the PR it opens
+    permissions: {contents: write, pull-requests: write, actions: write}
+    with:
+      needs: ${{ toJSON(needs) }}
