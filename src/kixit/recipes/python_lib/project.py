@@ -91,7 +91,7 @@ def create(name: str, oldest: str, existing: str, package: str | None) -> dict[s
     if "build-system" in tomllib.loads(existing):
         text = text[: text.index("[build-system]")].rstrip("\n") + "\n"
     elif package:
-        text += _uv_build_layout(name, package)
+        text += _layout(text, name, package)
     files["pyproject.toml"] = f"{text}\n{existing}" if existing.strip() else text
     if package:
         files = {path: new for path, new in files.items() if not path.startswith("src/")}
@@ -100,9 +100,17 @@ def create(name: str, oldest: str, existing: str, package: str | None) -> dict[s
     return files
 
 
-def _uv_build_layout(name: str, package: str) -> str:
-    """uv_build expects src/<name>: say so when the package is elsewhere or named differently."""
+def _layout(text: str, name: str, package: str) -> str:
+    """The backend expects src/<name>: say so when the package is elsewhere or named differently, in the
+    table of the backend `uv init` chose (hatchling before uv 0.8, uv_build since)."""
     folder, _, module = package.rpartition("/")
+    if 'build-backend = "hatchling.build"' in text:
+        default = module == re.sub(r"[-.]+", "_", name.lower()) and folder in ("src", "")
+        return "" if default else f'\n[tool.hatch.build.targets.wheel]\npackages = ["{package}"]\n'
+    return _uv_build_layout(name, folder, module)
+
+
+def _uv_build_layout(name: str, folder: str, module: str) -> str:
     lines = []
     if module != re.sub(r"[-.]+", "_", name.lower()):
         lines.append(f'module-name = "{module}"\n')

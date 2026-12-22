@@ -156,6 +156,49 @@ def test_a_project_without_metadata_is_created_and_builds(
     second_run_changes_nothing(files)
 
 
+# what `uv init --lib` writes before uv 0.8 (measured with 0.7.19)
+OLD_UV_BACKEND = '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
+
+
+@pytest.mark.parametrize(
+    ("existing", "answers", "expected"),
+    [
+        ({"src/demo/__init__.py": "x = 1\n"}, ["another-name"], {"demo/__init__.py"}),
+        ({"demo/__init__.py": "x = 1\n", "tests/__init__.py": ""}, ["another-name"], {"demo/__init__.py"}),
+        ({"src/demo/__init__.py": "x = 1\n"}, [], {"demo/__init__.py"}),
+    ],
+    ids=["another name", "flat package, another name", "src package"],
+)
+def test_a_project_created_by_an_older_uv_builds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: dict[str, str],
+    answers: list[object],
+    expected: set[str],
+) -> None:
+    real = project._uv_init
+
+    def older_uv(name: str) -> dict[str, str]:
+        files = real(name)
+        text = files["pyproject.toml"]
+        files["pyproject.toml"] = text[: text.index("[build-system]")] + OLD_UV_BACKEND
+        return files
+
+    monkeypatch.setattr(project, "_uv_init", older_uv)
+    root = tmp_path / "demo"
+    local = LocalFiles(root)
+    for path, text in existing.items():
+        local.write(path, text)
+    files = MemoryFiles(dict(existing))
+    files.name = local.name
+    run(files, *answers)
+    for path, text in files.files.items():
+        local.write(path, text)
+    assert "[tool.uv.build-backend]" not in files.files["pyproject.toml"]  # hatchling ignores it
+    assert built(root) == expected
+    second_run_changes_nothing(files)
+
+
 def test_an_existing_build_backend_is_kept() -> None:
     setuptools = '[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
     files = MemoryFiles({"pyproject.toml": setuptools})
