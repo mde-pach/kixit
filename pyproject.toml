@@ -1,6 +1,6 @@
 [project]
 name = "kixit"
-version = "0.2.1"
+dynamic = ["version"]
 description = "Set up a project once, then keep it set up."
 readme = "README.md"
 license = "MIT"
@@ -48,8 +48,8 @@ Documentation = "https://mde-pach.github.io/kixit/"
 Repository = "https://github.com/mde-pach/kixit"
 
 [build-system]
-requires = ["uv_build>=0.8,<0.14"]
-build-backend = "uv_build"
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -78,3 +78,12 @@ name = "Domain code never touches adapters"
 type = "forbidden"
 source_modules = ["kixit.core", "kixit.recipes", "kixit.app"]
 forbidden_modules = ["kixit.adapters"]
+
+[tool.hatch.version]
+source = "vcs"
+# outside a git repository (no tag to read)
+fallback-version = "0.0.0"
+
+[tool.uv]
+# rebuild the dev version after each commit or tag
+cache-keys = [{file = "pyproject.toml"}, {git = {commit = true, tags = true}}]
