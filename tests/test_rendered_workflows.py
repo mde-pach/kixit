@@ -230,3 +230,9 @@ def test_the_build_sees_the_tags_the_version_comes_from() -> None:
     build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text())
     (checkout,) = [s for s in build["jobs"]["build"]["steps"] if "actions/checkout" in str(s.get("uses"))]
     assert checkout["with"]["fetch-depth"] == 0
+
+
+def test_the_tests_run_on_the_installed_wheel() -> None:
+    checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
+    pytest_step = next(s for s in checks["jobs"]["tests"]["steps"] if s.get("name") == "pytest")
+    assert "with=(--no-editable " in pytest_step["run"]

@@ -316,6 +316,20 @@ def ranges(numbers: list[int]) -> list[tuple[int, int]]:
     return spans
 
 
+def in_repo(measured: str, root: Path) -> str:
+    """A measured file's path in the repository: the tests run on the installed wheel, so coverage
+    sees the library in site-packages (src/pkg/x.py or pkg/x.py in the repository)."""
+    path = measured.replace("\\", "/")
+    _, found, inside = path.partition("site-packages/")
+    if not found:
+        return path
+    for candidate in (inside, f"src/{inside}"):
+        if (root / candidate).is_file():
+            return candidate
+    elsewhere = sorted(p for p in root.glob(f"**/{inside}") if not {".venv", "site-packages"} & set(p.parts))
+    return elsewhere[0].relative_to(root).as_posix() if elsewhere else path
+
+
 def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
     found = sorted(data.glob("report-tests-*/coverage.json"))
     if not found:
@@ -333,9 +347,10 @@ def read_coverage(data: Path, diff: str, pyproject: Path) -> Coverage | None:
     new = covered = 0
     uncovered: list[tuple[str, int, int]] = []
     changed = added_lines(diff)
-    for path, info in report["files"].items():
+    for measured, info in report["files"].items():
+        path = in_repo(measured, pyproject.parent)
         executed, missing = set(info["executed_lines"]), set(info["missing_lines"])
-        added = changed.get(path.replace("\\", "/"), set())
+        added = changed.get(path, set())
         new += len(added & (executed | missing))
         covered += len(added & executed)
         uncovered += [(path, a, b) for a, b in ranges(sorted(added & missing))]
