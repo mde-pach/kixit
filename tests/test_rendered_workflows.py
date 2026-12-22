@@ -16,8 +16,7 @@ from kixit.recipes.python_lib import classifiers as cls
 from kixit.recipes.python_lib.recipe import CENTRAL
 
 ROOT = Path(__file__).parent.parent
-ACTIONLINT = shutil.which("actionlint")
-pytestmark = pytest.mark.skipif(ACTIONLINT is None, reason="actionlint is not installed")
+ACTIONLINT = shutil.which("actionlint")  # the dev group's actionlint-py: never skipped
 
 
 def _actionlint(*paths: Path) -> subprocess.CompletedProcess[str]:
