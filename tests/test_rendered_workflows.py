@@ -221,6 +221,6 @@ def test_the_called_central_workflows_never_change_name() -> None:
         if str(job.get("uses", "")).startswith(f"{CENTRAL}/")
     }
     assert called == CALLED
-    assert CALLED | EARLIER <= set(EARLIER_GRANTS)  # each with its frozen grant
+    assert set(EARLIER_GRANTS) >= CALLED | EARLIER  # each with its frozen grant
     present = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
     assert present >= CALLED | EARLIER
