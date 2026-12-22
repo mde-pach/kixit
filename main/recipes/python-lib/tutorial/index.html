@@ -759,8 +759,7 @@ watch the first pull request go green with its report.</p>
 <p>You need:</p>
 <ul>
 <li><a href="https://docs.astral.sh/uv/">uv</a> and the <a href="https://cli.github.com/">GitHub CLI</a>, logged in with <code>gh auth login</code>;</li>
-<li>a pure-Python library in a GitHub repository you own, with a <code>pyproject.toml</code> that has a
-  <code>[project]</code> name and <code>Programming Language :: Python :: 3.x</code> classifiers.</li>
+<li>a pure-Python library in a GitHub repository you own.</li>
 </ul>
 <h2 id="run-the-recipe">Run the recipe</h2>
 <p>From the project's folder:</p>
@@ -768,7 +767,8 @@ watch the first pull request go green with its report.</p>
 </code></pre></div>
 <p>kixit first shows what it found: the package, the Pythons and systems from your classifiers,
 the lock file, whether the name is taken on PyPI. Then it asks whether your tests need
-services, and which systems the library supports if no classifier says; take the defaults for now.</p>
+services, and anything <code>pyproject.toml</code> doesn't say yet: the name, the Python versions, the systems.
+Take the defaults for now.</p>
 <p>Next it pages the diff of each file it would write. Read through them, then confirm. kixit writes
 the files and applies the repository settings it listed, among them a ruleset: from now on, the
 default branch only takes changes through pull requests whose report passed.</p>
@@ -781,7 +781,8 @@ system, the build, and last the report.</p>
 <h2 id="read-the-report">Read the report</h2>
 <p>When the run ends, a comment appears on the pull request: a verdict, coloured chips for tests,
 coverage, lint and duration, one line per Python version with a chip per system, and a card for
-anything that needs attention. Every chip and file in it is a link.</p>
+anything that needs attention. Every chip and file in it is a link. At the end, the commands to
+install the pull request's version, and with docs, the link to their preview.</p>
 <p>Once the verdict says <strong>Ready to merge</strong>, merge the pull request.</p>
 <p>Your library now has its CI. Next time you run <code>uvx kixit python-lib</code>, kixit updates what it
 wrote; see <a href="../../../how-to/update/">update a project</a>. Before the first release, follow
