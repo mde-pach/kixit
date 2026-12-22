@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'push'
-    uses: mde-pach/kixit/.github/workflows/docs-build.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    uses: mde-pach/kixit/.github/workflows/docs-build.yml@6a223ecc9e547b660b10704ac40c896fbd1f1599 # v0.2.1
     permissions: {contents: read}
 
   deploy:
