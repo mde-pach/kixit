@@ -28,27 +28,27 @@ concurrency:
 jobs:
   # lint, types, tests on every Python × system; on a pull request, the comment as the run starts
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@a2972ed318fdca494c9f998160e7d83a5385909f # v0.2.2.dev32+ga2972ed31
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
     permissions: {contents: read, actions: read, pull-requests: write}
     with:
       pythons: ${{ inputs.pythons }}
 
   # sdist and wheel, checked and smoke-tested
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@a2972ed318fdca494c9f998160e7d83a5385909f # v0.2.2.dev32+ga2972ed31
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
     permissions: {contents: read}
 
   # with mkdocs.yml: built on pull requests that change the docs and previewed, removed when they
   # close; the default branch's at /main/ on gh-pages. Without it, nothing runs.
   docs:
-    uses: mde-pach/kixit/.github/workflows/python-docs.yml@a2972ed318fdca494c9f998160e7d83a5385909f # v0.2.2.dev32+ga2972ed31
+    uses: mde-pach/kixit/.github/workflows/python-docs.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
     permissions: {contents: write, actions: read, pull-requests: write}
 
   # the check to require on the default branch: it fails when any job it waits for failed
   report:
     if: ${{ !cancelled() }}
     needs: [checks, build, docs]
-    uses: mde-pach/kixit/.github/workflows/python-report.yml@a2972ed318fdca494c9f998160e7d83a5385909f # v0.2.2.dev32+ga2972ed31
+    uses: mde-pach/kixit/.github/workflows/python-report.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
     permissions: {contents: read, actions: read, checks: read, pull-requests: write}
     with:
       needs: ${{ toJSON(needs) }}
