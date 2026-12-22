@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: mde-pach/kixit/.github/workflows/python-upkeep.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
+    uses: mde-pach/kixit/.github/workflows/python-upkeep.yml@6edf56e2fff5ac76e0edb115c61f5c3887612356 # v0.2.2.dev37+g6edf56e2f
     permissions: {contents: read}
 
   # the library's own CI on the newer Pythons: granted what ci.yml's parts are granted
@@ -30,7 +30,7 @@ jobs:
   propose:
     needs: [scan, test]
     if: ${{ !cancelled() && needs.scan.outputs.changes == 'true' }}
-    uses: mde-pach/kixit/.github/workflows/python-upkeep-pr.yml@b441c3d21a9c1e367be354a393b0500d1bee5088 # v0.2.2.dev35+gb441c3d21
+    uses: mde-pach/kixit/.github/workflows/python-upkeep-pr.yml@6edf56e2fff5ac76e0edb115c61f5c3887612356 # v0.2.2.dev37+g6edf56e2f
     # actions: write approves the CI run of the PR it opens
     permissions: {contents: write, pull-requests: write, actions: write}
     with:
