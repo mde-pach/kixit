@@ -4,9 +4,12 @@ kixit's parts are the jobs of its templates. In an existing file it keeps, line 
 - the jobs that are the library's own (they call no central workflow): before the report, when
   the file has one, and in its `needs` when they were listed there;
 - a part replaced by the library: a job with a part's name that calls no central workflow (parts that
-  call one only: jobs with steps, like the PyPI upload, stay kixit's);
+  call one only: jobs with steps, like the PyPI upload, stay kixit's; and `earlier`, the jobs kixit
+  itself wrote with steps before they became parts);
 - on a part: an `if:` (a part switched off) when the template sets none, and the `with:` values the
-  template doesn't set (except `dropped`, the answers kixit asks for itself).
+  template doesn't set (except `dropped`, the answers kixit asks for itself), when they still make
+  sense: every `needs.<job>` they read is a job the part waits for. Earlier kixit lines read jobs
+  that are gone.
 Jobs that call a central workflow without being a part are earlier kixit parts: they go.
 It reads block-style YAML, the way kixit writes it.
 """
@@ -20,6 +23,7 @@ JOB = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 KEY = re.compile(r"^    ([A-Za-z0-9_-]+):(.*)$")
 WITH = re.compile(r"^      ([A-Za-z0-9_-]+):")
 NEEDS = re.compile(r"^    needs: \[(.*)\]\s*$")
+READS = re.compile(r"\bneeds\.([A-Za-z0-9_-]+)")
 
 
 @dataclass
@@ -71,7 +75,13 @@ def split(text: str) -> tuple[list[str], list[Job]]:
     return lines[: at + 1], jobs
 
 
-def merge(template: str, existing: str | None, central: str, dropped: dict[str, tuple[str, ...]]) -> str:
+def merge(
+    template: str,
+    existing: str | None,
+    central: str,
+    dropped: dict[str, tuple[str, ...]],
+    earlier: frozenset[str] = frozenset(),
+) -> str:
     """The template, with what `existing` (the file kixit wrote before, edited) changed kept."""
     head, parts = split(template)
     _, before = split(existing or "")
@@ -84,7 +94,7 @@ def merge(template: str, existing: str | None, central: str, dropped: dict[str, 
     jobs: list[Job] = []
     for part in parts:
         mine = old.get(part.name)
-        if mine is not None and part.name in calling and not mine.calls(central):
+        if mine is not None and part.name in calling and not mine.calls(central) and part.name not in earlier:
             jobs.append(mine)  # replaced by the library
         elif mine is not None and mine.calls(central):
             jobs.append(_keep(part, mine, dropped.get(part.name, ())))
@@ -104,13 +114,16 @@ def merge(template: str, existing: str | None, central: str, dropped: dict[str, 
 
 def _keep(part: Job, mine: Job, dropped: tuple[str, ...]) -> Job:
     kept = Job(part.name, list(part.lines))
+    waits = set(_needs(part))
     switch = mine.key("if")
-    if switch and not part.key("if"):
+    if switch and not part.key("if") and _reads_only(switch, waits):
         at = next(i for i, line in enumerate(kept.lines) if JOB.match(line)) + 1
         kept.lines[at:at] = switch
     theirs = _with(mine)
     ours = {k for k, _ in _with(part)}
-    extra = [lines for key, lines in theirs if key not in ours and key not in dropped]
+    extra = [
+        lines for key, lines in theirs if key not in ours and key not in dropped and _reads_only(lines, waits)
+    ]
     if extra:
         block = part.key("with")
         if block:
@@ -148,8 +161,17 @@ def _scalar(value: object) -> str:
 
 
 def _needs(job: Job) -> list[str]:
-    line = next((m for line in job.lines if (m := NEEDS.match(line))), None)
-    return [n.strip() for n in line[1].split(",") if n.strip()] if line else []
+    """The jobs a job waits for, written `needs: [a, b]` or `needs: a`."""
+    block = job.key("needs")
+    if not block:
+        return []
+    value = block[0].split(":", 1)[1].split("#")[0].strip()
+    return [n.strip() for n in value.strip("[]").split(",") if n.strip()]
+
+
+def _reads_only(lines: list[str], waits: set[str]) -> bool:
+    """Lines whose `needs.<job>` expressions all read jobs in `waits`."""
+    return all(name in waits for line in lines for name in READS.findall(line))
 
 
 def _add_needs(job: Job, names: list[str]) -> None:
