@@ -44,7 +44,8 @@ jobs:
     needs: start
     if: needs.start.outputs.docs == 'build'
     uses: [[ central ]]/.github/workflows/docs-build.yml@[[ pin ]] # v[[ version ]]
-    permissions: {contents: read}
+    # actions: read and pull-requests: write show the build in the PR comment
+    permissions: {contents: read, actions: read, pull-requests: write}
 
   # the docs of the pull request, linked from the report; forks and Dependabot get a read-only token
   preview:
@@ -53,7 +54,7 @@ jobs:
       github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     uses: [[ central ]]/.github/workflows/docs-preview.yml@[[ pin ]] # v[[ version ]]
-    permissions: {contents: write}
+    permissions: {contents: write, pull-requests: write}
 
 [% endif %]
   # the check to require on the default branch: it fails when any job above failed

@@ -40,23 +40,9 @@ jobs:
             export CHANGED
           fi
           python3 .kixit/.github/actions/report/report.py docs | tee -a "$GITHUB_OUTPUT"
-      # forks and Dependabot get a read-only token: their report stays on the run's page
       - name: Comment on the PR
-        if: >-
-          github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && github.actor != 'dependabot[bot]'
         continue-on-error: true
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          DOCS: ${{ steps.docs.outputs.docs }}
-          LOADER_URL: https://raw.githubusercontent.com/${{ job.workflow_repository }}/${{ job.workflow_sha }}/.github/actions/report/loader.svg
-        run: python3 .kixit/.github/actions/report/report.py start > start.md
-      - if: >-
-          github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name == github.repository
-          && github.actor != 'dependabot[bot]'
-        continue-on-error: true
-        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
-        with: {header: ci-report, path: start.md}
+        uses: ./.kixit/.github/actions/comment
+        with:
+          docs: ${{ steps.docs.outputs.docs }}
+          kixit: ${{ job.workflow_repository }}/${{ job.workflow_sha }}

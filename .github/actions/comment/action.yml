@@ -1,0 +1,49 @@
+name: PR comment as the run goes
+description: >-
+  Rewrites the pull request's comment while the run goes: how to try the pull request, its docs
+  (being built, built, failed, or unchanged) and the checks running. The report writes the final
+  version. Only on pull requests from the same repository, Dependabot's excepted (read-only token).
+inputs:
+  docs:
+    description: build (being built), built, failed, unchanged, or empty without docs
+    default: ""
+  preview-url:
+    description: Address of the docs preview, once built
+    default: ""
+  self-link:
+    description: Link the docs line to the job running this action (the docs job)
+    default: "false"
+  kixit:
+    description: owner/repo/sha of kixit's central workflows, for the loader image
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Write the comment
+      if: >-
+        github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.actor != 'dependabot[bot]'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        DOCS: ${{ inputs.docs }}
+        PREVIEW_URL: ${{ inputs.preview-url }}
+        SELF_LINK: ${{ inputs.self-link }}
+        LOADER_URL: https://raw.githubusercontent.com/${{ inputs.kixit }}/.github/actions/report/loader.svg
+      run: |
+        if [ "$SELF_LINK" = true ]; then
+          # this job: the one in progress on this runner
+          DOCS_URL=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq ".jobs[] | select(.runner_name == \"$RUNNER_NAME\" and .status == \"in_progress\") | .html_url" | head -1)
+          export DOCS_URL
+        fi
+        python3 "$GITHUB_ACTION_PATH/../report/report.py" start > "$RUNNER_TEMP/comment.md"
+    - if: >-
+        github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.actor != 'dependabot[bot]'
+      uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+      with: {header: ci-report, path: "${{ runner.temp }}/comment.md"}

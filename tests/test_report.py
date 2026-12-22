@@ -432,19 +432,59 @@ def test_a_failing_docs_build_is_linked_in_the_docs_card(tmp_path: Path, monkeyp
     assert f"#### 📖 Docs\n❌ [The docs build failed]({url})" in rendered(run)
 
 
-def test_the_comment_as_the_run_starts(monkeypatch: MonkeyPatch) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/svclib")
-    monkeypatch.setenv("GITHUB_RUN_ID", "99")
-    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
-    monkeypatch.setenv("HEAD_SHA", "f" * 40)
-    monkeypatch.setenv("DOCS", "build")
-    monkeypatch.setenv("LOADER_URL", "https://raw.githubusercontent.com/k/k/abc/loader.svg")
+LOADER = "https://raw.githubusercontent.com/k/k/abc/loader.svg"
+RUN = f"{REPO}/actions/runs/99"
+
+
+def while_running(monkeypatch: MonkeyPatch, docs: str, **env: str) -> str:
+    for name, value in {
+        "GITHUB_REPOSITORY": "acme/svclib",
+        "GITHUB_RUN_ID": "99",
+        "HEAD_REPO": "acme/svclib",
+        "HEAD_SHA": "f" * 40,
+        "LOADER_URL": LOADER,
+        "DOCS": docs,
+        **env,
+    }.items():
+        monkeypatch.setenv(name, value)
     text: str = report.render_start()
-    order = [text.index(s) for s in ("#### Try this pull request", "#### 📖 Docs", "#### ⏳ Checks running")]
+    return text
+
+
+def test_the_comment_while_the_run_goes(monkeypatch: MonkeyPatch) -> None:
+    text = while_running(monkeypatch, "build")
+    order = [text.index(s) for s in ("#### Try this pull request", "#### 📖 Docs", "#### Checks")]
     assert order == sorted(order)
-    assert '<img src="https://raw.githubusercontent.com/k/k/abc/loader.svg"' in text
-    assert "Building the preview" in text
-    assert f"[Follow the run]({REPO}/actions/runs/99)" in text
+    # one loader for everything that loads, each text linking to what it waits for; the docs job
+    # doesn't exist yet as the run starts: the run until then
+    loader = f'<img src="{LOADER}" width="14" height="14" alt="">'
+    assert f"{loader} [Building the docs preview…]({RUN})" in text
+    assert f"{loader} [Checks running…]({RUN})" in text
+    assert "⏳" not in text
+
+
+@pytest.mark.parametrize(
+    ("docs", "env", "line"),
+    [
+        ("build", {"DOCS_URL": f"{RUN}/job/5"}, f"[Building the docs preview…]({RUN}/job/5)"),
+        (
+            "built",
+            {"PREVIEW_URL": "https://p/pr-1/"},
+            "[Preview of this pull request's docs](https://p/pr-1/)",
+        ),
+        ("failed", {"DOCS_URL": f"{RUN}/job/5"}, f"❌ [The docs build failed]({RUN}/job/5)"),
+        ("unchanged", {}, "No docs changes in this pull request: not built."),
+    ],
+)
+def test_the_docs_as_they_go(monkeypatch: MonkeyPatch, docs: str, env: dict[str, str], line: str) -> None:
+    text = while_running(monkeypatch, docs, **env)
+    assert "#### 📖 Docs\n" in text
+    assert line in text
+    assert "Checks running…" in text
+
+
+def test_no_docs_section_without_docs(monkeypatch: MonkeyPatch) -> None:
+    assert "Docs" not in while_running(monkeypatch, "")
 
 
 @pytest.mark.parametrize(

@@ -660,14 +660,19 @@ def try_card(pull_request: bool, head_repo: str, sha: str) -> str:
     return "\n".join(["#### Try this pull request", f'```\npip install "{source}"\nuv add "{source}"\n```'])
 
 
-def docs_card(state: str, *, preview: str = "", failed: str = "", loader: str = "") -> str:
+def loading(loader: str, text: str, url: str) -> str:
+    """The one loader of the comment, before a text linking to what is running."""
+    return f'<img src="{loader}" width="14" height="14" alt=""> [{text}]({url})'
+
+
+def docs_card(state: str, *, preview: str = "", failed: str = "", loader: str = "", link: str = "") -> str:
     """The pull request's docs: being built, not built (nothing changed), its preview, or the failure."""
     if state == "unchanged":
         return "#### 📖 Docs\nNo docs changes in this pull request: not built."
     if state != "build":
         return ""
     if loader:
-        return f'#### 📖 Docs\n<img src="{loader}" width="14" height="14" alt=""> Building the preview…'
+        return "#### 📖 Docs\n" + loading(loader, "Building the docs preview…", link)
     if failed:
         return f"#### 📖 Docs\n❌ [The docs build failed]({failed})"
     if preview:
@@ -709,14 +714,22 @@ def render(r: Report) -> str:
 
 
 def render_start() -> str:
-    """The comment as the run starts: how to try the pull request, the docs being built, checks running."""
+    """The comment while the run goes: how to try the pull request, its docs as they are now (DOCS:
+    build, built, failed, unchanged), the checks running. Each loading line links to what it waits for."""
     env = os.environ
     run = f"{env.get('GITHUB_SERVER_URL', 'https://github.com')}/{env.get('GITHUB_REPOSITORY', '')}"
     run += f"/actions/runs/{env.get('GITHUB_RUN_ID', '')}"
+    loader, state, job = env.get("LOADER_URL", ""), env.get("DOCS", ""), env.get("DOCS_URL", "") or run
+    docs = {
+        "build": docs_card("build", loader=loader, link=job),
+        "built": docs_card("build", preview=env.get("PREVIEW_URL", "")),
+        "failed": docs_card("build", failed=job),
+        "unchanged": docs_card("unchanged"),
+    }.get(state, "")
     cards = [
         try_card(True, env.get("HEAD_REPO", ""), env.get("HEAD_SHA", "")),
-        docs_card(env.get("DOCS", ""), loader=env.get("LOADER_URL", "")),
-        f"#### ⏳ Checks running\n[Follow the run]({run})",
+        docs,
+        "#### Checks\n" + loading(loader, "Checks running…", run),
     ]
     return "\n\n".join(c for c in cards if c) + "\n"
 
