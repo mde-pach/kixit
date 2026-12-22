@@ -111,6 +111,39 @@ def test_callers_grant_what_the_called_workflows_ask() -> None:
     assert short == []
 
 
+# What the libraries' files grant each central workflow they call: the least over every layout kixit
+# ever wrote (v0.1.0, v0.2.x, main before fixed files, and the fixed files since 0.3). Those files
+# only change when someone runs kixit again, but Dependabot moves their pin: a central workflow asking
+# for more makes GitHub refuse their whole run. Never loosen these.
+EARLIER_GRANTS: dict[str, dict[str, str]] = {
+    "python-checks.yml": {"contents": "read"},
+    "python-build.yml": {"contents": "read"},
+    "python-report.yml": {"contents": "read", "actions": "read", "pull-requests": "write"},
+    "python-release.yml": {"contents": "read", "checks": "read"},
+    "python-versions-scan.yml": {"contents": "read"},
+    "docs-build.yml": {"contents": "read"},
+    "python-start.yml": {"contents": "read", "pull-requests": "write"},
+    "docs-preview.yml": {"contents": "write", "pull-requests": "write"},
+    "python-docs.yml": {"contents": "write", "actions": "read", "pull-requests": "write"},
+    "python-released.yml": {"contents": "write"},
+    "python-upkeep.yml": {"contents": "read"},
+    "python-upkeep-pr.yml": {"contents": "write", "actions": "write", "pull-requests": "write"},
+}
+
+
+@pytest.mark.parametrize("name", sorted(EARLIER_GRANTS))
+def test_files_written_earlier_still_start_after_a_pin_bump(name: str) -> None:
+    granted = _granted({"permissions": EARLIER_GRANTS[name]})
+    called = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    short = [
+        f"{job}: {scope}"
+        for job, inner in called["jobs"].items()
+        for scope, level in _granted(inner).items()
+        if granted.get(scope, 0) < level
+    ]
+    assert short == []
+
+
 def test_the_tests_job_keeps_uv_settings_to_its_own_uv() -> None:
     # tests that run uv themselves (a README walkthrough, an installer test) must see a user's environment
     checks = yaml.safe_load((ROOT / ".github/workflows/python-checks.yml").read_text())
@@ -141,13 +174,15 @@ def test_ci_is_four_parts_and_the_report_waits_for_them() -> None:
 
 
 def test_a_closed_pull_request_only_removes_the_preview() -> None:
-    for name, job in (("python-checks", "plan"), ("python-checks", "start"), ("python-build", "build")):
+    for name, job in (("python-checks", "plan"), ("python-build", "build")):
         called = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
         assert "github.event.action != 'closed'" in called["jobs"][job]["if"], (name, job)
     report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
     assert report["jobs"]["report"]["if"] == "github.event.action != 'closed'"
     docs = yaml.safe_load((ROOT / ".github/workflows/python-docs.yml").read_text())
     assert "needs.decide.outputs.state == 'closed'" in docs["jobs"]["remove"]["if"]
+    (comment,) = [s for s in docs["jobs"]["decide"]["steps"] if s.get("name") == "Comment on the PR"]
+    assert "github.event.action != 'closed'" in comment["if"]
 
 
 def test_the_docs_part_posts_no_comment_of_its_own() -> None:
@@ -186,5 +221,6 @@ def test_the_called_central_workflows_never_change_name() -> None:
         if str(job.get("uses", "")).startswith(f"{CENTRAL}/")
     }
     assert called == CALLED
+    assert CALLED | EARLIER <= set(EARLIER_GRANTS)  # each with its frozen grant
     present = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
     assert present >= CALLED | EARLIER
