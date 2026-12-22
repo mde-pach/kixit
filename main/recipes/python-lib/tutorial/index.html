@@ -779,10 +779,10 @@ default branch only takes changes through pull requests whose report passed.</p>
 <p>Open a pull request from that branch. The CI starts: lint, then your tests on every Python and
 system, the build, and last the report.</p>
 <h2 id="read-the-report">Read the report</h2>
-<p>When the run ends, a comment appears on the pull request: a verdict, coloured chips for tests,
-coverage, lint and duration, one line per Python version with a chip per system, and a card for
-anything that needs attention. Every chip and file in it is a link. At the end, the commands to
-install the pull request's version, and with docs, the link to their preview.</p>
+<p>As the run starts, a comment appears on the pull request with the commands to install its version.
+When the run ends, the comment adds a verdict, coloured chips for tests, coverage, lint and duration,
+one line per Python version with a chip per system, and a card for anything that needs attention.
+Every chip and file in it is a link.</p>
 <p>Once the verdict says <strong>Ready to merge</strong>, merge the pull request.</p>
 <p>Your library now has its CI. Next time you run <code>uvx kixit python-lib</code>, kixit updates what it
 wrote; see <a href="../../../how-to/update/">update a project</a>. Before the first release, follow
