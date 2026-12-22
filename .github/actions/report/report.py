@@ -106,6 +106,8 @@ class Report:
     sections: list[str]
     base: dict[str, Any] | None
     seconds: int
+    head_repo: str = ""
+    preview_url: str = ""
 
     @property
     def lint(self) -> int:
@@ -390,6 +392,8 @@ def read(directory: Path) -> Report:
         sections=[p.read_text(encoding="utf-8").strip() for p in sorted(data.glob("report-section-*/*.md"))],
         base=json.loads(base_file.read_text(encoding="utf-8")) if base_file.exists() else None,
         seconds=seconds,
+        head_repo=env.get("HEAD_REPO", ""),
+        preview_url=env.get("PREVIEW_URL", ""),
     )
 
 
@@ -640,6 +644,17 @@ def rest_card(r: Report) -> str:
     return quote(f"[!TIP]\n#### {title}\n" + "\n".join(lines))
 
 
+def try_card(r: Report) -> str:
+    """How to try this pull request: install its commit, and read its docs preview."""
+    if not r.pull_request or not r.head_repo or not r.sha:
+        return ""
+    source = f"git+https://github.com/{r.head_repo}@{r.sha}"
+    lines = ["#### Try this pull request", f'```\npip install "{source}"\nuv add "{source}"\n```']
+    if r.preview_url:
+        lines.append(f"📖 [Docs preview]({r.preview_url})")
+    return "\n".join(lines)
+
+
 def other_card(r: Report) -> str:
     others = [(n, u) for n, u in r.failed_jobs if n != "lint" or not r.rules]
     return (
@@ -657,6 +672,7 @@ def render(r: Report) -> str:
         coverage_card(r, r.coverage) if r.coverage else "",
         rest_card(r),
         *r.sections,
+        try_card(r),
     ]
     return "\n\n".join([header(r), *(c for c in cards if c)]) + "\n"
 

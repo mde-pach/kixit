@@ -57,10 +57,16 @@ jobs:
           else:
               oses = [o for o, c in systems.items() if any(x.startswith(c) for x in classifiers)] or ["linux"]
           runner = {"linux": "ubuntu-latest", "windows": "windows-latest", "macos": "macos-latest"}
-          include = [{"os": o, "runner": runner[o], "python": p} for o in oses for p in pythons]
+          # every Python on Linux (else the first system); the other systems on the newest Python:
+          # they show the library works there, without a version matrix per system
+          full = "linux" if "linux" in oses else oses[0]
+          include = [{"os": full, "runner": runner[full], "python": p} for p in pythons] + [
+              {"os": o, "runner": runner[o], "python": pythons[-1]} for o in oses if o != full
+          ]
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"matrix={json.dumps({'include': include})}\nnewest={pythons[-1]}\n")
-          print(f"Testing Python {', '.join(pythons)} on {', '.join(oses)}")
+          others = "".join(f", {o}" for o in oses if o != full)
+          print(f"Testing Python {', '.join(pythons)} on {full}; Python {pythons[-1]} on {full}{others}")
           EOF
 
   lint:

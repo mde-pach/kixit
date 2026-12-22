@@ -57,9 +57,9 @@ Services start on Linux runners only: see [tests that need services](test-servic
 
 | File | What it does |
 |---|---|
-| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch: lint, tests, build, report. |
+| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch: lint, tests, build, report; with `mkdocs.yml`, the docs too, and a preview of each pull request's docs at `/pr-preview/pr-N/`. |
 | `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release. |
-| `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch, `/pr-preview/pr-N/` per pull request. |
+| `.github/workflows/docs.yml` | With `mkdocs.yml` only: the site on `gh-pages`, `/` for the latest release, `/main/` for the default branch. Removes a pull request's preview when it closes. |
 | `.github/workflows/python-versions.yml` | Weekly: tests the newest CPython and, if green, opens a pull request adding its classifier. |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
 | `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
@@ -81,9 +81,10 @@ Each workflow calls the matching shared workflow in `mde-pach/kixit`, pinned to 
 
 | Job | Runs |
 |---|---|
-| `checks / plan` | reads the classifiers into the test matrix |
+| `checks / plan` | reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system) |
 | `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
-| `checks / tests (<python>, <os>)` | `pytest` on each Python × system; coverage on the newest Python on Linux |
+| `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix; coverage on the newest Python on Linux |
+| `docs / site`, `preview / preview` | with `mkdocs.yml`: `mkdocs build --strict`; on pull requests from the same repository, the preview |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |
 | `report / report` | the report; fails when any other job failed |
 
@@ -100,7 +101,9 @@ It shows:
 - one line per Python version, with a chip per system linking to its job;
 - a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;
-- the sections your own jobs add (see [add a section to the report](report-section.md)).
+- the sections your own jobs add (see [add a section to the report](report-section.md));
+- on pull requests, how to try them: `pip install` and `uv add` lines for the pull request's commit,
+  and the link to its docs preview when one was published. It's the only comment the CI writes.
 
 Coverage uses coverage's own settings from `pyproject.toml`: `[tool.coverage.run]` decides what's
 measured, and `[tool.coverage.report] fail_under` is the limit below which the coverage chip is red.

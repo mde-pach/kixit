@@ -40,7 +40,8 @@ system, the build, and last the report.
 
 When the run ends, a comment appears on the pull request: a verdict, coloured chips for tests,
 coverage, lint and duration, one line per Python version with a chip per system, and a card for
-anything that needs attention. Every chip and file in it is a link.
+anything that needs attention. Every chip and file in it is a link. At the end, the commands to
+install the pull request's version, and with docs, the link to their preview.
 
 Once the verdict says **Ready to merge**, merge the pull request.
 

@@ -33,11 +33,30 @@ jobs:
     uses: [[ central ]]/.github/workflows/python-build.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
+[% if docs %]
+  docs:
+    uses: [[ central ]]/.github/workflows/docs-build.yml@[[ pin ]] # v[[ version ]]
+    permissions: {contents: read}
+
+  # the docs of the pull request, linked from the report; forks and Dependabot get a read-only token
+  preview:
+    needs: docs
+    if: >-
+      github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: [[ central ]]/.github/workflows/docs-preview.yml@[[ pin ]] # v[[ version ]]
+    permissions: {contents: write}
+
+[% endif %]
   # the check to require on the default branch: it fails when any job above failed
   report:
     if: ${{ !cancelled() }}
-    needs: [checks, build]
+    needs: [checks, build[% if docs %], docs, preview[% endif %]]
     uses: [[ central ]]/.github/workflows/python-report.yml@[[ pin ]] # v[[ version ]]
     # pull-requests: write is for the report's comment on the PR
     permissions: {contents: read, actions: read, pull-requests: write}
+[% if docs %]
+    with:
+      preview-url: ${{ needs.preview.outputs.url }}
+[% endif %]
 
