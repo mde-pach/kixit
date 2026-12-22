@@ -17,8 +17,9 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'push'
-    uses: mde-pach/kixit/.github/workflows/docs-build.yml@05862e1c4863ad3ed38e2a04484eb23439269152 # v0.2.1
-    permissions: {contents: read}
+    uses: mde-pach/kixit/.github/workflows/docs-build.yml@5e69af6cf3fe118c688ffd03f65f96e7718d8969 # v0.2.1
+    # what docs-build asks; its PR comment steps don't run on pushes
+    permissions: {contents: read, actions: read, pull-requests: write}
 
   deploy:
     needs: build
