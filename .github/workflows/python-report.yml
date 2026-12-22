@@ -59,7 +59,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > .report/run.json
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | {name, conclusion, html_url} | tojson' > .report/jobs.jsonl
+            --jq '.jobs[] | {name, conclusion, html_url, runner_name} | tojson' > .report/jobs.jsonl
           workflow=${WORKFLOW_REF%@*}
           workflow=${workflow#"$GITHUB_REPOSITORY/.github/workflows/"}
           id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \

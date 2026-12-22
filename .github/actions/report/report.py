@@ -44,6 +44,7 @@ class Cell:
     ok: bool
     url: str
     reported: bool = False
+    ran: bool = True  # False: GitHub gave the job no runner (cancelled before it started)
 
     @property
     def label(self) -> str:
@@ -483,7 +484,11 @@ def read(directory: Path) -> Report:
     for job in read_jobs(directory):
         name, url, ok = job["name"], job.get("html_url", ""), job.get("conclusion") in ("success", "skipped")
         if match := CELL_JOB.search(name):
-            cells[(match[1], match[2])] = Cell(match[1], match[2], ok, url)
+            # a job GitHub never gave a runner ends cancelled with an empty runner_name
+            ran = not (
+                "runner_name" in job and not job["runner_name"] and job.get("conclusion") == "cancelled"
+            )
+            cells[(match[1], match[2])] = Cell(match[1], match[2], ok, url, ran=ran)
         elif name.endswith("lint"):
             lint_url = url
             if not ok:
@@ -603,7 +608,15 @@ def coverage_level(c: Coverage, r: Report) -> Level:
 
 
 def red_cells(r: Report) -> list[Cell]:
-    return [c for c in r.cells if not c.ok]
+    return [c for c in r.cells if not c.ok and c.ran]
+
+
+def unrun_cells(r: Report) -> list[Cell]:
+    return [c for c in r.cells if not c.ran]
+
+
+def cell_level(c: Cell) -> Level:
+    return "green" if c.ok else "red" if c.ran else "orange"
 
 
 def verdict(r: Report) -> str:
@@ -614,10 +627,15 @@ def verdict(r: Report) -> str:
         problems.append(f"{len(red)} of {len(r.cells)} test cells")
     if r.build_ok is False:
         problems.append("build")
-    if not problems:
+    unrun = unrun_cells(r)
+    if not problems and not unrun:
         return "✅ Ready to merge" if r.pull_request else "✅ All checks passed"
-    head = "Not ready to merge" if r.pull_request else "Checks failed"
-    return f"❌ {head}: {' and '.join(problems)} failed"
+    head = "Not ready to merge" if r.pull_request else "Checks failed" if problems else "Checks incomplete"
+    said = [f"{' and '.join(problems)} failed"] if problems else []
+    if unrun:
+        names = ", ".join(c.label for c in unrun)
+        said.append(f"{names} didn't run (GitHub had no runner for {'them' if len(unrun) > 1 else 'it'})")
+    return f"❌ {head}: {'; '.join(said)}"
 
 
 def header(r: Report) -> str:
@@ -654,9 +672,9 @@ def header(r: Report) -> str:
     rows = [
         f"<kbd>🐍 {py}</kbd> "
         + " ".join(
-            f"[{chip('green' if c.ok else 'red', SYSTEMS[c.system])}]({c.url})"
+            f"[{chip(cell_level(c), SYSTEMS[c.system])}]({c.url})"
             if c.url
-            else chip("green" if c.ok else "red", SYSTEMS[c.system])
+            else chip(cell_level(c), SYSTEMS[c.system])
             for c in cells
         )
         for py, cells in pythons.items()
@@ -727,9 +745,16 @@ def tests_card(r: Report) -> str:
     )
     silent = [c for c in red if not c.reported]
     crashed = "".join(f"\n- [{c.label}]({c.url}) failed before pytest reported" for c in silent)
-    counts = f"- **{t.passed}** passed · **{t.skipped}** skipped{compared}{crashed}"
+    unrun = unrun_cells(r)
+    missing = "".join(
+        f"\n- [{c.label}]({c.url}) didn't run: GitHub had no runner for it; re-run the job" for c in unrun
+    )
+    counts = f"- **{t.passed}** passed · **{t.skipped}** skipped{compared}{crashed}{missing}"
     if not t.failed and not red:
-        return quote(f"[!TIP]\n#### Tests · all passed on {len(r.cells)} cells\n{counts}")
+        ran = len(r.cells) - len(unrun)
+        where = f"{ran} of {len(r.cells)}" if unrun else f"{len(r.cells)}"
+        kind = "WARNING" if unrun else "TIP"
+        return quote(f"[!{kind}]\n#### Tests · all passed on {where} cells\n{counts}")
     table = "| Test | Expected | Got | Failed on |\n|---|---|---|---|\n" + "\n".join(
         failure_row(r, f) for f in t.failures[:ROWS]
     )

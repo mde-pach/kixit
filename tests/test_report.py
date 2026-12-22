@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -605,6 +606,40 @@ def test_a_lint_job_failing_with_nothing_to_read_is_a_failed_job(
     assert text.startswith("## \u274c Not ready to merge: lint failed")
     assert "#### Other jobs failed" in text
     assert "clean" not in text
+
+
+def given_macos_cancelled(run: Path, runner: str) -> None:
+    # what GitHub's jobs API gives a job it never found a runner for: cancelled, runner_name ""
+    jobs = run / "jobs.jsonl"
+    lines = [json.loads(x) for x in jobs.read_text(encoding="utf-8").splitlines()]
+    for job in lines:
+        if job["name"].endswith("(3.14, macos)"):
+            job.update(conclusion="cancelled", runner_name=runner)
+    jobs.write_text("".join(json.dumps(j) + "\n" for j in lines), encoding="utf-8")
+    shutil.rmtree(run / "data/report-tests-3.14-macos", ignore_errors=True)
+
+
+def test_a_cell_github_gave_no_runner_is_not_a_failure(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    given_macos_cancelled(run, runner="")
+    measured = report.read(run)
+    text = report.render(measured)
+    assert text.startswith(
+        "## \u274c Not ready to merge: 3.14 macOS didn't run (GitHub had no runner for it)\n"
+    )
+    assert "failed" not in text.split("\n", 1)[0]
+    assert report.chip("orange", "macOS") in text
+    assert "#### Tests · all passed on 5 of 6 cells" in text
+    assert "didn't run: GitHub had no runner for it; re-run the job" in text
+    # the required check still fails: nothing was tested there
+    assert not report.verdict(measured).startswith("\u2705")
+
+
+def test_a_cancelled_cell_that_had_a_runner_still_failed(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    given_macos_cancelled(run, runner="GitHub Actions 1000")  # timed out or cancelled while running
+    text = rendered(run)
+    assert "1 of 6 test cells failed" in text and "didn't run" not in text
 
 
 def test_a_clean_lint_names_the_tools_that_ran(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

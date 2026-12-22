@@ -283,3 +283,8 @@ def test_the_build_measures_the_import_time(tmp_path: Path) -> None:
     assert set(measured["imports"]) == {"slowlib"}
     assert measured["import_us"] >= 20_000  # the 20 ms sleep at import
     assert measured["wheel_bytes"] == next((tmp_path / "dist").glob("*.whl")).stat().st_size
+
+
+def test_the_report_knows_which_jobs_got_a_runner() -> None:
+    report = (ROOT / ".github/workflows/python-report.yml").read_text()
+    assert "{name, conclusion, html_url, runner_name}" in report
