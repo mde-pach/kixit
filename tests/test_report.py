@@ -237,6 +237,66 @@ def test_installed_paths_map_to_the_repository(tmp_path: Path, layout: str, expe
     assert report.in_repo(elsewhere, tmp_path) == elsewhere  # not in the repository: as measured
 
 
+API = {
+    "packages": ["svclib"],
+    "pr": [{"path": "src/svclib/io.py:12", "text": "read(strict): Parameter was added as required"}],
+    "release": {
+        "tag": "v1.4.2",
+        "breaks": [{"path": "src/svclib/io.py:12", "text": "read(strict): Parameter was added as required"}],
+        "added": ["svclib.io.Reader"],
+        "next": "v2.0.0",
+        "kind": "major",
+    },
+}
+
+
+def test_the_api_card_shows_this_pull_requests_breaks_and_the_next_version(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    (run / "api.json").write_text(json.dumps(API))
+    text = rendered(run)
+    assert "> [!WARNING]\n> #### API · 1 breaking change\n" in text
+    assert "> - next release: **v2.0.0** (major: 1 breaking change, 1 addition since v1.4.2)" in text
+    assert f"[`src/svclib/io.py:12`]({REPO}/blob/ae51d82{'0' * 33}/src/svclib/io.py#L12)" in text
+    assert "Breaking changes in this pull request" in text and "`svclib.io.Reader`" in text
+    assert text.startswith("## ✅ Ready to merge\n")  # informative: it never fails the run
+
+
+def test_on_the_default_branch_the_api_card_is_the_next_version(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    (run / "api.json").write_text(json.dumps({**API, "pr": None}))
+    text = rendered(run)
+    assert "> [!NOTE]\n> #### API · next release v2.0.0\n" in text
+    assert "Breaking changes since v1.4.2" in text
+
+
+@pytest.mark.parametrize(
+    ("api", "shown"),
+    [
+        ({"error": "GitError: no repository"}, "#### API · couldn't be read"),
+        ({"packages": []}, None),
+        (
+            {"packages": ["svclib"], "pr": []},
+            "#### API · no breaking change\n> - next release: no v* tag yet",
+        ),
+    ],
+)
+def test_the_api_card_without_a_comparison(
+    tmp_path: Path, monkeypatch: MonkeyPatch, api: dict[str, object], shown: str | None
+) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    (run / "api.json").write_text(json.dumps(api))
+    text = rendered(run)
+    if shown is None:
+        assert "#### API" not in text
+    else:
+        assert shown in text
+
+
 def test_the_projects_own_sections_come_last(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
     text = rendered(given_run(tmp_path, monkeypatch, failing=True))
     assert text.rstrip().endswith("> [!NOTE]\n> #### Benchmarks\n> - parse: 1.2 ms")

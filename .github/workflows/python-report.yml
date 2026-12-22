@@ -35,8 +35,9 @@ jobs:
       REPORT_DIR: ${{ github.workspace }}/.report
       GH_TOKEN: ${{ github.token }}
     steps:
+      # the whole history: the API card compares with the last v* tag
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, fetch-depth: 2}
+        with: {persist-credentials: false, fetch-depth: 0}
       # kixit's own actions, at the commit this workflow was called at
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +75,17 @@ jobs:
           path: .report/base
           run-id: ${{ steps.base.outputs.run-id }}
           github-token: ${{ github.token }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {enable-cache: false}
+      # informative: what this pull request breaks, and what the next release has to be
+      - name: Compare the public API
+        continue-on-error: true
+        env:
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: |
+          # a pull request's checkout is its merge commit: the first parent is the base branch
+          if [ "$PULL_REQUEST" = true ]; then BASE_REF=$(git rev-parse HEAD^1); export BASE_REF; fi
+          uvx --from griffe==2.5.0 --with packaging==25.0 python .kixit/.github/actions/report/api.py .report/api.json
       - name: Write the report
         env:
           BASE_BRANCH: ${{ github.base_ref || github.ref_name }}

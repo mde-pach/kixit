@@ -150,12 +150,19 @@ On a pull request it reads, in this order:
 - one line per Python version, with a chip per system linking to its job;
 - a card per problem, its details in a dropdown: failing tests with what was expected and what came
   instead, lint issues by rule, new lines no test runs;
+- the API card: what the pull request breaks in the public API, compared with the base branch, and
+  what the next release has to be, compared with the last `v*` tag (major for a break, a minor
+  version for a break before 1.0, minor for an addition, patch otherwise), with the breaks and
+  additions in dropdowns. It informs and never fails the run. On the default branch, the run's
+  summary shows the next release. It's read with [griffe](https://mkdocstrings.github.io/griffe/),
+  from the packages under `src/` (else at the top level); public means not starting with `_`, and
+  `__all__` when a module has one;
 - the sections your own jobs add (see [add a section to the report](report-section.md)).
 
 It's the only comment the CI writes.
 
 Coverage uses coverage's own settings from `pyproject.toml`: `[tool.coverage.run]` decides what's
-measured, and `[tool.coverage.report] fail_under` is the limit below which the coverage chip is red.
+measured (the tests run on the installed wheel, so it measures the packages the project installs), and `[tool.coverage.report] fail_under` is the limit below which the coverage chip is red.
 
 ## How it fits together
 
