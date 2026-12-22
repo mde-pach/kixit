@@ -45,6 +45,12 @@ def oses(items: Iterable[str]) -> list[str]:
     return [os for os in ALL_OSES if any(c.startswith(OS_CLASSIFIERS[os]) for c in items)]
 
 
+def with_pythons(text: str, wanted: Iterable[str]) -> str:
+    """Return pyproject text with a classifier added for each Python of `wanted`."""
+    new = [f"Programming Language :: Python :: {version}" for version in wanted]
+    return _replace_array(text, [*classifiers(text), *new])
+
+
 def with_oses(text: str, wanted: Iterable[str]) -> str:
     """Return pyproject text whose OS classifiers say exactly `wanted` (all three: OS Independent)."""
     wanted = [os for os in ALL_OSES if os in set(wanted)]
@@ -60,7 +66,7 @@ def with_oses(text: str, wanted: Iterable[str]) -> str:
 
 
 def _replace_array(text: str, items: list[str]) -> str:
-    project_start = re.search(r"^\[project\]\s*$", text, re.MULTILINE)
+    project_start = re.search(r"^\[project\][ \t]*(?:#.*)?$", text, re.MULTILINE)
     if project_start is None:
         raise ValueError("pyproject.toml has no [project] table")
     next_table = re.search(r"^\[", text[project_start.end() :], re.MULTILINE)

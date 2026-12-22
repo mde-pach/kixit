@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   scan:
-    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@0a4d6c39b1a186b5728756ae544c21a7e3034d3e # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-versions-scan.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
     permissions: {contents: read}
 
   test:
@@ -22,7 +22,8 @@ jobs:
     if: needs.scan.outputs.newer != ''
     uses: ./.github/workflows/ci.yml
     # what ci.yml's jobs ask for: GitHub refuses to start the run when the caller grants less
-    permissions: {contents: read, actions: read, pull-requests: write}
+    # (contents: write is for the docs preview job, which only runs on pull requests)
+    permissions: {contents: write, actions: read, pull-requests: write}
     with:
       pythons: ${{ needs.scan.outputs.newer }}
 

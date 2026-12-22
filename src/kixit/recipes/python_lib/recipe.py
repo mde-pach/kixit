@@ -2,6 +2,7 @@
 
 import json
 import tomllib
+from datetime import date
 from importlib import resources
 from urllib.parse import urlencode
 
@@ -10,7 +11,7 @@ import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
 from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
-from kixit.recipes.python_lib import badges, dependabot, tools
+from kixit.recipes.python_lib import badges, dependabot, project, tools
 from kixit.recipes.python_lib import classifiers as cls
 
 CENTRAL = "mde-pach/kixit"
@@ -43,43 +44,80 @@ class PythonLib:
 
     # -- inspect -----------------------------------------------------------------------------
     def inspect(self, files: ProjectFiles, index: PackageIndex | None) -> Inspection:
-        text = files.read("pyproject.toml")
-        if text is None:
-            return Inspection(
-                (Finding("Project", "no pyproject.toml", "python-lib needs one.", Level.BLOCK),)
-            )
-        project = cls.project_table(text)
+        text = files.read("pyproject.toml") or ""
+        table = cls.project_table(text)
         found: list[Finding] = []
-        name = project.get("name")
+        name = table.get("name")
         backend = _backend(text)
-        if not isinstance(name, str):
-            found.append(Finding("Package", "no [project] name", "", Level.BLOCK))
-        elif any(b in backend for b in COMPILED_BACKENDS):
+        create = "project" not in tomllib.loads(text)
+        elsewhere = project.kept_elsewhere(text, files.read) if create else None
+        packages = project.packages(files.glob) if create else []
+        if any(b in backend for b in COMPILED_BACKENDS):
             found.append(
                 Finding(
                     "Package",
-                    f"{name} · {backend}",
+                    f"{name} · {backend}" if isinstance(name, str) else backend,
                     f"{backend} builds compiled extensions; python-lib handles pure-Python libraries only.",
                     Level.BLOCK,
                 )
             )
+        elif elsewhere:
+            found.append(Finding("Package", "no [project] table", elsewhere, Level.BLOCK))
+        elif len(packages) > 1:
+            found.append(
+                Finding(
+                    "Package",
+                    "no [project] table",
+                    f"several packages ({', '.join(packages)}): describe the library in [project] first",
+                    Level.BLOCK,
+                )
+            )
+        elif create:
+            found.append(
+                Finding(
+                    "Package",
+                    "no [project] table",
+                    f"you'll be asked for the name; `uv init --lib` describes {packages[0]}"
+                    if packages
+                    else "you'll be asked for the name; `uv init --lib` creates the library",
+                    Level.NOTE,
+                )
+            )
+        elif not isinstance(name, str):
+            found.append(Finding("Package", "no [project] name", "you'll be asked for it", Level.NOTE))
         else:
             found.append(Finding("Package", f"{name} · {backend or 'no build backend'}"))
 
         items = cls.classifiers(text)
         pythons, oses = cls.pythons(items), cls.oses(items)
+        requires = table.get("requires-python")
+        offered = [] if pythons else project.pythons(requires, date.today())
+        dynamic = table.get("dynamic")
         if pythons:
             found.append(
                 Finding("Pythons", "  ".join(pythons), "from classifiers, read again on every CI run")
             )
-        else:
+        elif isinstance(dynamic, list) and "classifiers" in dynamic:
+            found.append(
+                Finding(
+                    "Pythons",
+                    "dynamic classifiers",
+                    "the CI reads them from pyproject.toml: list them there",
+                    Level.BLOCK,
+                )
+            )
+        elif not offered:
             found.append(
                 Finding(
                     "Pythons",
                     "none declared",
-                    'add "Programming Language :: Python :: 3.x" classifiers for each version you support',
+                    f'requires-python = "{requires}" allows no released Python 3',
                     Level.BLOCK,
                 )
+            )
+        else:
+            found.append(
+                Finding("Pythons", "none declared", "you'll be asked which ones it supports", Level.NOTE)
             )
         found.append(
             Finding(
@@ -153,8 +191,15 @@ class PythonLib:
         ]
         for path in foreign:
             found.append(Finding("Existing CI", path, "not written by kixit", Level.WARN))
+        if any(f.level is Level.BLOCK for f in found):  # nothing will be asked or added
+            found = [f for f in found if f.level is not Level.NOTE]
         facts: dict[str, object] = {
             "name": name if isinstance(name, str) else "",
+            "suggested": project.suggested_name(packages[0].rpartition("/")[2] if packages else files.name),
+            "create": create,
+            "package": packages[0] if packages else None,
+            "offered": offered,
+            "gitignore": files.read(".gitignore") is not None,
             "pyproject": text,
             "tables": adding,
             "dependabot": dependabot.kept(files.read(OWNED["dependabot"])),
@@ -175,6 +220,16 @@ class PythonLib:
         current_oses = _strs(facts["oses"])
         inputs = dict(previous.inputs)
         choices: dict[str, tuple[str, ...]] = {}
+
+        if not facts["name"]:
+            choices["name"] = (_ask_name(prompter, str(facts["suggested"])),)
+        offered = _strs(facts["offered"])
+        if offered:
+            picked = prompter.checkbox(
+                "Which Python versions does the library support? (written as classifiers)",
+                [Choice(v, v, True) for v in offered],
+            )
+            choices["pythons"] = tuple(picked or offered)
 
         if customise or not current_oses:
             picked = prompter.checkbox(
@@ -249,7 +304,7 @@ class PythonLib:
             "pin": pin,
             "version": version,
             "branch": branch,
-            "name": facts["name"],
+            "name": _name(inspection, answers),
             "docs": bool(facts["docs"]),
             "changelog": bool(facts["changelog"]),
         }
@@ -262,17 +317,33 @@ class PythonLib:
                 continue
             files[path] = _env().get_template(f"{key}.yml.j2").render(context)
         files[OWNED["dependabot"]] = (files[OWNED["dependabot"]] or "") + str(facts["dependabot"])
+        text = str(facts["pyproject"])
+        readme, readme_text = str(facts["readme"]), str(facts["readme_text"])
+        pythons = answers.choices.get("pythons", ())
+        if facts["create"]:
+            package = facts["package"]
+            created = project.create(
+                _name(inspection, answers), pythons[0], text, package if isinstance(package, str) else None
+            )
+            text = created.pop("pyproject.toml")
+            created_readme = created.pop("README.md")
+            if not readme:
+                readme, readme_text = "README.md", created_readme
+            if facts["gitignore"]:
+                created.pop(".gitignore", None)
+            files.update(created)
+        elif "name" in answers.choices:
+            text = project.with_name(text, _name(inspection, answers))
+        if pythons:
+            text = cls.with_pythons(text, pythons)
         if "oses" in answers.choices and set(answers.choices["oses"]) != set(_strs(facts["oses"])):
-            files["pyproject.toml"] = cls.with_oses(str(facts["pyproject"]), answers.choices["oses"])
-        tables = _strs(facts["tables"])
-        if tables:
-            current = files.get("pyproject.toml") or str(facts["pyproject"])
-            files["pyproject.toml"] = tools.with_tables(current, tables)
-        readme = str(facts["readme"])
+            text = cls.with_oses(text, answers.choices["oses"])
+        text = tools.with_tables(text, _strs(facts["tables"]))
+        if text != facts["pyproject"]:
+            files["pyproject.toml"] = text
         if readme:
-            text = files.get("pyproject.toml") or str(facts["pyproject"])
             wanted = badges.badges(slug, cls.pythons(cls.classifiers(text)), list(oses))
-            files[readme] = badges.apply(str(facts["readme_text"]), wanted)
+            files[readme] = badges.apply(readme_text, wanted)
         for path in answers.choices.get("remove", ()):
             files[path] = None
         return files
@@ -304,8 +375,8 @@ class PythonLib:
             wanted.append(WantedSetting("pages-gh-pages", "Pages", "gh-pages branch"))
         return wanted
 
-    def next_steps(self, inspection: Inspection, repo_slug: str | None) -> list[NextStep]:
-        name = str(inspection.facts.get("name", ""))
+    def next_steps(self, inspection: Inspection, answers: Answers, repo_slug: str | None) -> list[NextStep]:
+        name = _name(inspection, answers)
         owner, _, repo = (repo_slug or "OWNER/REPO").partition("/")
         values = {
             "owner": owner,
@@ -336,6 +407,18 @@ class PythonLib:
         if inspection.facts.get("on_pypi") is None:  # couldn't check: give both ways
             pending = (*pending, "", f"Already on PyPI? Use this pre-filled page instead: {prefilled}")
         return [NextStep(f"One step left: let release.yml create {name} on PyPI", pending)]
+
+
+def _name(inspection: Inspection, answers: Answers) -> str:
+    """The name pyproject.toml gives, else the one answered."""
+    return str(inspection.facts["name"]) or answers.choices["name"][0]
+
+
+def _ask_name(prompter: Prompter, suggested: str) -> str:
+    while True:
+        name = prompter.text("Name of the library, as on PyPI", suggested).strip()
+        if project.NAME.fullmatch(name):
+            return name
 
 
 _OS_LABEL = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}

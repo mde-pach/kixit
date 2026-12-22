@@ -8,6 +8,10 @@ from typing import Protocol
 from kixit.core.ports import PackageIndex, ProjectFiles, Prompter
 
 
+class RecipeError(RuntimeError):
+    """The recipe can't go on; the message says why. Nothing has been written."""
+
+
 class Level(StrEnum):
     OK = "ok"
     NOTE = "note"
@@ -89,4 +93,6 @@ class Recipe(Protocol):
 
     def settings(self, inspection: Inspection) -> list[WantedSetting]: ...
 
-    def next_steps(self, inspection: Inspection, repo_slug: str | None) -> list[NextStep]: ...
+    def next_steps(
+        self, inspection: Inspection, answers: Answers, repo_slug: str | None
+    ) -> list[NextStep]: ...

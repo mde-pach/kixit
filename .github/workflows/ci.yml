@@ -21,20 +21,35 @@ concurrency:
 
 jobs:
   checks:
-    uses: mde-pach/kixit/.github/workflows/python-checks.yml@0a4d6c39b1a186b5728756ae544c21a7e3034d3e # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-checks.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
     permissions: {contents: read}
     with:
       pythons: ${{ inputs.pythons }}
 
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@0a4d6c39b1a186b5728756ae544c21a7e3034d3e # v0.1.0
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
     permissions: {contents: read}
+
+  docs:
+    uses: mde-pach/kixit/.github/workflows/docs-build.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    permissions: {contents: read}
+
+  # the docs of the pull request, linked from the report; forks and Dependabot get a read-only token
+  preview:
+    needs: docs
+    if: >-
+      github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: mde-pach/kixit/.github/workflows/docs-preview.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
+    permissions: {contents: write}
 
   # the check to require on the default branch: it fails when any job above failed
   report:
     if: ${{ !cancelled() }}
-    needs: [checks, build]
-    uses: mde-pach/kixit/.github/workflows/python-report.yml@0a4d6c39b1a186b5728756ae544c21a7e3034d3e # v0.1.0
+    needs: [checks, build, docs, preview]
+    uses: mde-pach/kixit/.github/workflows/python-report.yml@814549cc3b7bf325f3f86bcc15cc9d8b85139670 # v0.2.1
     # pull-requests: write is for the report's comment on the PR
     permissions: {contents: read, actions: read, pull-requests: write}
+    with:
+      preview-url: ${{ needs.preview.outputs.url }}
 

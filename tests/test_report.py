@@ -383,3 +383,46 @@ def test_a_clean_lint_names_the_tools_that_ran(tmp_path: Path, monkeypatch: Monk
     assert "> - **Lint** ruff, ruff format and ty clean" in text
     text = rendered(with_tools(run, tmp_path, {"mypy.json": "", "black.txt": ""}))
     assert "> - **Lint** ruff, black and mypy clean" in text
+
+
+def test_a_pull_request_says_how_to_try_it(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "someone/svclib-fork")
+    monkeypatch.setenv("PREVIEW_URL", "https://acme.github.io/svclib/pr-preview/pr-12/")
+    text = rendered(run)
+    source = f"git+https://github.com/someone/svclib-fork@ae51d82{'0' * 33}"
+    assert f'pip install "{source}"' in text
+    assert f'uv add "{source}"' in text
+    assert "[Docs preview](https://acme.github.io/svclib/pr-preview/pr-12/)" in text
+    assert text.count("#### Try this pull request") == 1
+
+
+def test_no_docs_preview_line_without_one(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("HEAD_REPO", "acme/svclib")
+    text = rendered(run)
+    assert "#### Try this pull request" in text
+    assert "Docs preview" not in text
+
+
+def test_a_push_has_nothing_to_try(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("HEAD_REPO", "")
+    assert "Try this pull request" not in rendered(run)
+
+
+def test_a_failing_docs_build_is_not_the_package_build(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+    run = given_run(tmp_path, monkeypatch, failing=False)
+    jobs = run / "jobs.jsonl"
+    url = f"{REPO}/actions/runs/7/job/docs"
+    jobs.write_text(
+        jobs.read_text(encoding="utf-8")
+        + "\n"
+        + json.dumps({"name": "docs / site", "conclusion": "failure", "html_url": url}),
+        encoding="utf-8",
+    )
+    text = rendered(run)
+    assert text.startswith("## \u274c Not ready to merge: docs / site failed")
+    assert f"- [docs / site]({url})" in text
+    assert "[Build]" not in text.split("#### Other jobs failed")[0]

@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -117,3 +118,37 @@ def test_the_tests_job_keeps_uv_settings_to_its_own_uv() -> None:
     assert not [s for s in steps if "GITHUB_ENV" in s.get("run", "") and "UV_" in s.get("run", "")]
     pytest_step = next(s for s in steps if s.get("name") == "pytest")
     assert 'with=(--locked "${with[@]}")' in pytest_step["run"]
+
+
+def _workflows(docs: bool) -> dict[str, Any]:
+    files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
+    if docs:
+        files.write("mkdocs.yml", "site_name: demo\n")
+    run(files, *DEFAULTS)
+    return {p: yaml.safe_load(t) for p, t in files.files.items() if p.startswith(".github/workflows/")}
+
+
+def test_pull_request_docs_are_built_and_previewed_by_ci_for_the_report() -> None:
+    workflows = _workflows(docs=True)
+    ci = workflows[".github/workflows/ci.yml"]["jobs"]
+    assert isinstance(ci, dict)
+    assert {"docs", "preview"} <= set(ci)
+    assert set(ci["report"]["needs"]) == {"checks", "build", "docs", "preview"}
+    assert ci["report"]["with"] == {"preview-url": "${{ needs.preview.outputs.url }}"}
+    # docs.yml no longer previews pull requests, it only removes the preview when one closes
+    docs = workflows[".github/workflows/docs.yml"]
+    assert docs[True]["pull_request"] == {"types": ["closed"]}  # yaml reads `on` as True
+    steps = docs["jobs"]["deploy"]["steps"]
+    previews = [s for s in steps if "pr-preview-action" in str(s.get("uses", ""))]
+    assert [s["with"]["action"] for s in previews] == ["remove"]
+    # one comment on the PR, the report's: the preview action posts none, deploying or removing
+    preview = yaml.safe_load((ROOT / ".github/workflows/docs-preview.yml").read_text())
+    deploy = next(s for s in preview["jobs"]["preview"]["steps"] if "pr-preview-action" in str(s.get("uses")))
+    assert [deploy["with"]["comment"], *(s["with"]["comment"] for s in previews)] == [False, False]
+
+
+def test_without_docs_ci_has_no_docs_jobs() -> None:
+    ci = _workflows(docs=False)[".github/workflows/ci.yml"]["jobs"]
+    assert isinstance(ci, dict)
+    assert set(ci) == {"checks", "build", "report"}
+    assert "with" not in ci["report"]

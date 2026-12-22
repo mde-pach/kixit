@@ -6,8 +6,7 @@ watch the first pull request go green with its report.
 You need:
 
 - [uv](https://docs.astral.sh/uv/) and the [GitHub CLI](https://cli.github.com/), logged in with `gh auth login`;
-- a pure-Python library in a GitHub repository you own, with a `pyproject.toml` that has a
-  `[project]` name and `Programming Language :: Python :: 3.x` classifiers.
+- a pure-Python library in a GitHub repository you own.
 
 ## Run the recipe
 
@@ -19,7 +18,8 @@ uvx kixit python-lib
 
 kixit first shows what it found: the package, the Pythons and systems from your classifiers,
 the lock file, whether the name is taken on PyPI. Then it asks whether your tests need
-services, and which systems the library supports if no classifier says; take the defaults for now.
+services, and anything `pyproject.toml` doesn't say yet: the name, the Python versions, the systems.
+Take the defaults for now.
 
 Next it pages the diff of each file it would write. Read through them, then confirm. kixit writes
 the files and applies the repository settings it listed, among them a ruleset: from now on, the
@@ -40,7 +40,8 @@ system, the build, and last the report.
 
 When the run ends, a comment appears on the pull request: a verdict, coloured chips for tests,
 coverage, lint and duration, one line per Python version with a chip per system, and a card for
-anything that needs attention. Every chip and file in it is a link.
+anything that needs attention. Every chip and file in it is a link. At the end, the commands to
+install the pull request's version, and with docs, the link to their preview.
 
 Once the verdict says **Ready to merge**, merge the pull request.
 

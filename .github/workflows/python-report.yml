@@ -5,7 +5,12 @@
 # holding Markdown files.
 name: python-report
 on:
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      preview-url:
+        description: Address of the docs preview of this pull request, when one was published
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -60,6 +65,9 @@ jobs:
         env:
           BASE_BRANCH: ${{ github.base_ref || github.ref_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # where the pull request's commits are, a fork included: to install this version
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PREVIEW_URL: ${{ inputs.preview-url }}
         run: |
           python3 .kixit/.github/actions/report/report.py > .report/report.md
           cat .report/report.md >> "$GITHUB_STEP_SUMMARY"

@@ -230,9 +230,16 @@ def test_replacing_a_hand_written_ci_yml_says_so() -> None:
 @pytest.mark.parametrize(
     ("files", "label"),
     [
-        ({}, "Project"),
-        ({"pyproject.toml": "[project]\nversion = '1'\n"}, "Package"),
-        ({"pyproject.toml": "[project]\nname = 'x'\n"}, "Pythons"),
+        # metadata kept somewhere else: a second copy in [project] would contradict it
+        ({"pyproject.toml": "[tool.poetry]\nname = 'x'\n"}, "Package"),
+        ({"pyproject.toml": "[tool.flit.metadata]\nmodule = 'x'\n"}, "Package"),
+        ({"pyproject.toml": "[tool.uv.workspace]\nmembers = ['x']\n"}, "Package"),
+        ({"setup.py": "from setuptools import setup\n"}, "Package"),
+        ({"setup.cfg": "[metadata]\nname = x\n"}, "Package"),
+        ({"src/a/__init__.py": "", "src/b/__init__.py": ""}, "Package"),
+        ({"pyproject.toml": "[build-system]\nbuild-backend = 'maturin'\n"}, "Package"),
+        ({"pyproject.toml": "[project]\nname = 'x'\ndynamic = ['classifiers']\n"}, "Pythons"),
+        ({"pyproject.toml": "[project]\nname = 'x'\nrequires-python = '<3'\n"}, "Pythons"),
         (
             {"pyproject.toml": INDEPENDENT.replace('"uv_build"\n', '"maturin"\n')},
             "Package",
@@ -243,6 +250,8 @@ def test_blocked_projects(files: dict[str, str], label: str) -> None:
     inspection = RECIPE.inspect(MemoryFiles(files), None)
     assert inspection.blocked
     assert any(f.label == label and f.level == "block" for f in inspection.findings)
+    # a refused project isn't told what would be asked or added
+    assert not [f for f in inspection.findings if f.level == "note"]
 
 
 def test_settings_only_lists_what_differs() -> None:
@@ -280,7 +289,7 @@ def test_dependabot_skips_the_cooldown_for_kixit_only() -> None:
 
 def next_step(on_pypi: bool | None) -> tuple[str, str]:
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, on_pypi=on_pypi)
-    (step,) = RECIPE.next_steps(planned.inspection, REPO.slug)
+    (step,) = RECIPE.next_steps(planned.inspection, planned.answers, REPO.slug)
     return step.title, "\n".join(step.lines)
 
 
