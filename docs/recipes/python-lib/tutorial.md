@@ -39,7 +39,8 @@ system, the build, and last the report.
 ## Read the report
 
 As the run starts, a comment appears on the pull request with the commands to install its version.
-When the run ends, the comment adds a verdict, coloured chips for tests, coverage, lint and duration,
+When the run ends, the comment adds a verdict, coloured chips for tests, coverage, lint, duration,
+the wheel's size and its import time,
 one line per Python version with a chip per system, and a card for anything that needs attention.
 Every chip and file in it is a link.
 

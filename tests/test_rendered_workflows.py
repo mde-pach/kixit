@@ -1,5 +1,6 @@
 """The written workflows and kixit's central ones must pass actionlint (with shellcheck)."""
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -253,3 +254,32 @@ def test_the_report_has_the_dependencies_findings() -> None:
     report = yaml.safe_load((ROOT / ".github/workflows/python-report.yml").read_text())
     (audit,) = [s for s in report["jobs"]["report"]["steps"] if s.get("name") == "Audit the dependencies"]
     assert audit["continue-on-error"] is True and "uv audit --frozen" in audit["run"]
+
+
+def test_the_build_measures_the_import_time(tmp_path: Path) -> None:
+    # the step's own Python, on a built wheel in a fresh environment, as the build job runs it
+    build = yaml.safe_load((ROOT / ".github/workflows/python-build.yml").read_text())
+    (step,) = [s for s in build["jobs"]["build"]["steps"] if s.get("name") == "Import time"]
+    assert step["continue-on-error"] is True  # a chip: it never fails the build
+    script = step["run"].split("<<'EOF'\n", 1)[1].rsplit("EOF", 1)[0]
+    (tmp_path / "src/slowlib").mkdir(parents=True)
+    (tmp_path / "src/slowlib/__init__.py").write_text("import time\ntime.sleep(0.02)\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "slowlib"\nversion = "1.0"\n\n'
+        '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
+    )
+    subprocess.run(["uv", "build", "-q", "--wheel", "-o", "dist"], cwd=tmp_path, check=True)
+    subprocess.run(["uv", "venv", "-q", "venv"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["uv", "pip", "install", "-q", "--python", "venv", *map(str, (tmp_path / "dist").glob("*.whl"))],
+        cwd=tmp_path,
+        check=True,
+    )
+    python = next(
+        p for p in (tmp_path / "venv/bin/python", tmp_path / "venv/Scripts/python.exe") if p.exists()
+    )
+    subprocess.run([str(python), "-", "out.json"], input=script, text=True, cwd=tmp_path, check=True)
+    measured = json.loads((tmp_path / "out.json").read_text())
+    assert set(measured["imports"]) == {"slowlib"}
+    assert measured["import_us"] >= 20_000  # the 20 ms sleep at import
+    assert measured["wheel_bytes"] == next((tmp_path / "dist").glob("*.whl")).stat().st_size
