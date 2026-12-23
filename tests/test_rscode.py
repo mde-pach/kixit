@@ -94,13 +94,11 @@ class Programs(MachineSettings):
         self.open = running
         self.tools = {"gh": ["1.9"]}
         self.extensions = {"some.lint": "0.9", "some.gone": "1.0"}
+        self.scopes: str | None = None
         self.did: list[str] = []
 
     def _running(self) -> bool:
         return self.open
-
-    def _missing_scopes(self) -> list[str] | None:
-        return ["user:email"]
 
     def _gh(self) -> str | None:
         return "gh"
@@ -109,6 +107,10 @@ class Programs(MachineSettings):
         args = list(command)
         if args[1] == "ls":
             return json.dumps({name: [{"version": v} for v in found] for name, found in self.tools.items()})
+        if args[1] == "api":
+            if self.scopes is None:
+                raise SettingsError("not signed in")
+            return f"HTTP/2.0 200 OK\r\nX-Oauth-Scopes: {self.scopes}\r\n\r\n{{}}"
         if args[1] == "install":
             name, _, version = args[-1].rpartition("@")
             self.tools.setdefault(name, []).append(version)
@@ -226,11 +228,29 @@ def test_an_open_rscode_must_be_quit_first(
     assert "Quit rscode" in capsys.readouterr().out
 
 
-def test_github_asks_only_for_what_is_missing(bundle: Bundle, home: Path) -> None:
+# what the GitHub CLI has -> what is shown, and the command that completes it
+SIGN_IN = {
+    None: ("not signed in", "auth login --hostname github.com --scopes repo,workflow,read:user,user:email"),
+    "gist, repo, workflow": (
+        "without read:user, user:email",
+        "auth refresh --hostname github.com --scopes read:user,user:email",
+    ),
+    "repo, user": ("without workflow", "auth refresh --hostname github.com --scopes workflow"),
+    "repo, workflow, user": ("signed in", None),
+}
+
+
+@pytest.mark.parametrize("scopes", SIGN_IN)
+def test_github_asks_only_for_what_is_missing(bundle: Bundle, home: Path, scopes: str | None) -> None:
+    shown, command = SIGN_IN[scopes]
     programs = Programs(make_machine(home), bundle)
-    assert programs.read("github") == "without user:email"
-    with pytest.raises(SettingsError, match=r"auth refresh --hostname github.com --scopes user:email$"):
+    programs.scopes = scopes
+    assert programs.read("github") == shown
+    if command is None:
         programs._sign_in()
+    else:
+        with pytest.raises(SettingsError, match=f"run gh {command}$"):
+            programs._sign_in()
 
 
 def test_our_extension_built_again_is_installed_again(bundle: Bundle, home: Path) -> None:
