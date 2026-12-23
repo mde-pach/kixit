@@ -1,5 +1,6 @@
 """Commands. Wires the real adapters into the use cases and shows each step."""
 
+import io
 import os
 import sys
 import tempfile
@@ -202,6 +203,7 @@ def execute(
         )
         return 2
 
+    applied = True
     try:
         if plan.file_changes and interactive and not _review(plan, ctx.prompter):
             console.print(screens.problem("Cancelled. Nothing was changed."))
@@ -210,7 +212,7 @@ def execute(
         if plan.file_changes:
             console.print(screens.done(_files_summary(plan)))
         if plan.setting_changes and ctx.settings is not None:
-            _apply_settings(plan, ctx.settings, ctx.prompter)
+            applied = _apply_settings(plan, ctx.settings, ctx.prompter)
     except Cancelled:
         console.print(screens.problem("Cancelled."))
         return 2
@@ -226,21 +228,25 @@ def execute(
             '   git switch -c ci && git add -A && git commit -m "ci: kixit" && git push -u origin ci\n',
             style="dim",
         )
-    return 0
+    return 0 if applied else 2
 
 
-def _apply_settings(plan: Plan, settings: Settings, prompter: Prompter) -> None:
+def _apply_settings(plan: Plan, settings: Settings, prompter: Prompter) -> bool:
+    """Whether nothing failed."""
     try:
         question = settings.question(len(plan.setting_changes))
     except SettingsError as error:
         console.print(screens.problem(str(error)))
-        return
+        return False
+    failed = False
     if prompter.confirm(question, True):
         for setting, failure in setup.apply_settings(plan, settings):
             if failure:
+                failed = True
                 console.print(screens.problem(f"{setting.label}: {failure}"))
             else:
                 console.print(screens.done(f"{setting.label}: {setting.wanted}"))
+    return not failed
 
 
 def _review(plan: Plan, prompter: Prompter) -> bool:
@@ -269,6 +275,9 @@ def _files_summary(plan: Plan) -> str:
 
 
 def run() -> None:
+    for stream in (sys.stdout, sys.stderr):  # Windows gives a pipe or a file an encoding without our marks
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
     try:
         result = app()
     except KeyboardInterrupt:

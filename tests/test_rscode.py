@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import json
 import sys
+import weakref
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -19,7 +20,7 @@ from kixit.adapters.machine import MachineFiles
 from kixit.adapters.rscode import MachineSettings, read_disabled, write_disabled
 from kixit.app import setup
 from kixit.cli.main import execute
-from kixit.core.ports import SettingsError
+from kixit.core.ports import SettingsError, SettingsStop
 from kixit.core.recipe import Answers, RecipeError
 from kixit.recipes.rscode import bundle as bundles
 from kixit.recipes.rscode import jsonc
@@ -223,15 +224,40 @@ def test_a_bare_machine_gets_everything(bundle: Bundle, home: Path) -> None:
     assert str(home / "bin" / "mise") in (home / ".zshrc").read_text(encoding="utf-8")
 
 
+def test_without_rscode_nothing_after_it_is_tried(
+    bundle: Bundle, home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine = make_machine(home)
+    machine = dataclasses.replace(machine, editor=dataclasses.replace(machine.editor, version=None))
+    programs = Programs(machine, bundle)
+
+    def refused(*_: str) -> None:
+        raise SettingsStop("no network")
+
+    monkeypatch.setattr(programs, "_install", refused)
+    assert run(bundle, programs) == 2
+    assert programs.did == []
+    assert capsys.readouterr().out.count("✗") == 1
+
+
+class Namespace:
+    """Of githubkit's client, which it only holds weakly."""
+
+    def __init__(self, client: "Release") -> None:
+        self.repos, self.client = self, weakref.ref(client)
+
+    def get_latest_release(self, *_: str) -> "Release":
+        client = self.client()
+        assert client is not None, "the client has been collected"
+        return client
+
+
 class Release:
     """GitHub's answers for one release with one file."""
 
     def __init__(self, digest: str | None) -> None:
-        self.rest = self.repos = self
+        self.rest = Namespace(self)
         self.asset = {"name": "a.zip", "browser_download_url": "https://x.test/a.zip", "digest": digest}
-
-    def get_latest_release(self, *_: str) -> "Release":
-        return self
 
     def json(self) -> dict[str, object]:
         return {"tag_name": "v1", "assets": [self.asset]}

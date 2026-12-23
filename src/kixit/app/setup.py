@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kixit.core.plan import FileChange, Kind, Plan, SettingChange
-from kixit.core.ports import PackageIndex, Pins, ProjectFiles, Prompter, Repository, Settings
+from kixit.core.ports import PackageIndex, Pins, ProjectFiles, Prompter, Repository, Settings, SettingsStop
 from kixit.core.recipe import Answers, Inspection, Recipe
 
 
@@ -78,6 +78,9 @@ def apply_settings(plan: Plan, target: Settings) -> Iterator[tuple[SettingChange
     for setting in plan.setting_changes:
         try:
             target.apply(setting)
+        except SettingsStop as error:
+            yield setting, str(error)
+            return
         except Exception as error:  # one failed setting must not hide the others
             yield setting, str(error)
         else:

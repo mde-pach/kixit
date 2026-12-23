@@ -43,6 +43,10 @@ class SettingsError(RuntimeError):
     """The settings can't be read or applied; the message says why."""
 
 
+class SettingsStop(SettingsError):
+    """The settings after this one need it: they aren't tried."""
+
+
 class Settings(Protocol):
     """What a recipe sets that isn't a file: a repository's GitHub settings, the tools of a machine."""
 

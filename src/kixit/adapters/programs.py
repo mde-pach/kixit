@@ -18,7 +18,7 @@ from githubkit import GitHub
 from githubkit.exception import GitHubException
 
 from kixit.adapters.github import token
-from kixit.core.ports import SettingsError
+from kixit.core.ports import SettingsError, SettingsStop
 from kixit.recipes.rscode.machine import Machine, System
 
 RSCODE, MISE, GIT = "rokartur/rscode", "jdx/mise", "git-for-windows/git"
@@ -34,12 +34,17 @@ MANAGERS: dict[str, tuple[str, tuple[tuple[str, ...], ...]]] = {
 
 
 def install(name: str, machine: Machine, version: str, *, interactive: bool) -> None:
+    """Raises SettingsStop when it is one that all the rest needs."""
     with tempfile.TemporaryDirectory(prefix="kixit-", ignore_cleanup_errors=True) as folder:
         match name:
-            case "rscode":
-                _rscode(machine, version, Path(folder), interactive=interactive)
-            case "mise":
-                _mise(machine, Path(folder))
+            case "rscode" | "mise":
+                try:
+                    if name == "mise":
+                        _mise(machine, Path(folder))
+                    else:
+                        _rscode(machine, version, Path(folder), interactive=interactive)
+                except (SettingsError, OSError) as error:
+                    raise SettingsStop(f"{error}. The rest needs it: run this again.") from error
             case "packages":
                 _packages(machine, Path(folder), interactive=interactive)
             case _:
@@ -143,7 +148,8 @@ def download(repo: str, tag: str | None, wanted: Callable[[str], bool], folder: 
     """A file of a release (the latest without `tag`), once it is the one GitHub has the checksum of."""
     owner, name = repo.split("/")
     try:
-        repos = GitHub(token()).rest.repos
+        client = GitHub(token())  # kept: it is what its answers go through
+        repos = client.rest.repos
         answer = repos.get_release_by_tag(owner, name, tag) if tag else repos.get_latest_release(owner, name)
         release = answer.json()
         asset = next((a for a in release["assets"] if wanted(a["name"])), None)
