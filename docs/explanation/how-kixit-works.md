@@ -6,6 +6,9 @@ A recipe is what kixit knows about one kind of project: what to look at in it, w
 files to write and which settings to apply. kixit itself doesn't know what a project needs; it runs
 the recipe you name, the same way for every recipe.
 
+Most recipes set up the project you run them in. A recipe can also set up your machine (rscode): it
+then writes in your own files and installs tools, whatever folder you run it from.
+
 ## Everything is shown first
 
 kixit inspects the project and says what it found and what the recipe can't handle, then shows
@@ -27,3 +30,6 @@ put in them directly would wait for someone to run kixit again.
 
 kixit adds nothing to a project for its own sake: no marker, no configuration file. Remove what a
 recipe wrote and kixit is gone.
+
+On a machine, where no git history keeps the previous version, a file of yours is copied next to
+itself as `<name>.bak` before kixit first changes it.

@@ -1,5 +1,6 @@
 """Use cases: plan a recipe, then apply the plan. The CLI passes real adapters, tests pass fakes."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from kixit.core.plan import FileChange, Kind, Plan, SettingChange
@@ -72,14 +73,12 @@ def apply_files(plan: Plan, files: ProjectFiles) -> None:
             files.write(change.path, change.new)
 
 
-def apply_settings(plan: Plan, target: Settings) -> list[tuple[SettingChange, str | None]]:
-    """Apply each needed setting; returns each with its error message, or None when it worked."""
-    results: list[tuple[SettingChange, str | None]] = []
+def apply_settings(plan: Plan, target: Settings) -> Iterator[tuple[SettingChange, str | None]]:
+    """Apply each needed setting; gives each, once done, with its error message or None when it worked."""
     for setting in plan.setting_changes:
         try:
             target.apply(setting)
         except Exception as error:  # one failed setting must not hide the others
-            results.append((setting, str(error)))
+            yield setting, str(error)
         else:
-            results.append((setting, None))
-    return results
+            yield setting, None
