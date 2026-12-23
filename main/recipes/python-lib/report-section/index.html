@@ -659,11 +659,7 @@ artifact whose name starts with <code>report-section-</code>:</p>
 </code></pre></div>
 <p>The report adds each section as it is, after its own cards, ordered by artifact name. Using the
 same alert-card shape (<code>&gt; [!NOTE]</code>, a <code>####</code> title, short bullets) keeps it consistent.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Running <code>uvx kixit python-lib</code> again rewrites <code>ci.yml</code>, including the report's <code>needs</code>; check
-the diff before confirming.</p>
-</div>
+<p>Running <code>uvx kixit python-lib</code> again keeps the job where it is and in the report's <code>needs</code>.</p>
 
 
 
