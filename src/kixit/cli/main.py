@@ -12,15 +12,15 @@ from rich.console import Console
 
 from kixit.adapters.files import LocalFiles
 from kixit.adapters.git import LocalGit
-from kixit.adapters.github import GitHubApi, GitHubError
+from kixit.adapters.github import GitHubApi, RepositorySettings
 from kixit.adapters.pins import GitHubTags, PinError
 from kixit.adapters.pypi import PyPI
 from kixit.app import setup
 from kixit.cli import screens
 from kixit.cli.prompts import Cancelled, Defaults, Interactive
 from kixit.core.plan import Kind, Plan
-from kixit.core.ports import Choice, Pins, Prompter
-from kixit.core.recipe import Recipe, RecipeError
+from kixit.core.ports import Choice, Pins, Prompter, Settings, SettingsError
+from kixit.core.recipe import Recipe, RecipeError, Scope
 from kixit.recipes import RECIPES
 
 console = Console(highlight=False)
@@ -86,8 +86,8 @@ for _recipe in RECIPES.values():
 
 
 def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: bool, customise: bool) -> int:
-    interactive = sys.stdin.isatty() and sys.stdout.isatty() and not yes and not dry_run
-    prompter: Prompter = Interactive() if interactive else Defaults()
+    """A project recipe, on the project at `path` and its GitHub repository."""
+    interactive = _interactive(dry_run=dry_run, yes=yes)
     repo = LocalGit(path).repository()
     github = None if no_github or repo is None else GitHubApi.from_login()
     if repo is not None and not no_github and github is None:
@@ -96,11 +96,31 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
                 "No GitHub login: run `gh auth login` (or set GH_TOKEN) to check the repository settings."
             )
         )
-    pins: Pins = (
-        FixedPin(os.environ["KIXIT_PIN"]) if os.environ.get("KIXIT_PIN") else GitHubTags(recipe.central)
+    pins: Pins | None = None
+    if recipe.central is not None:
+        pinned = os.environ.get("KIXIT_PIN")
+        pins = FixedPin(pinned) if pinned else GitHubTags(recipe.central)
+    ctx = setup.Context(
+        LocalFiles(path),
+        repo,
+        RepositorySettings(github, repo) if github is not None and repo is not None else None,
+        pins,
+        Interactive() if interactive else Defaults(),
+        _version(),
+        PyPI(),
     )
-    ctx = setup.Context(LocalFiles(path), repo, github, pins, prompter, _version(), PyPI())
+    return execute(recipe, ctx, interactive=interactive, dry_run=dry_run, yes=yes, customise=customise)
 
+
+def _interactive(*, dry_run: bool, yes: bool) -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty() and not yes and not dry_run
+
+
+def execute(
+    recipe: Recipe, ctx: setup.Context, *, interactive: bool, dry_run: bool, yes: bool, customise: bool
+) -> int:
+    """The steps of every recipe: what was found, the plan, its diffs, then applying it."""
+    repo = ctx.repo
     console.print(
         screens.header(
             ctx.version, recipe.name, repo.slug if repo else None, repo.default_branch if repo else None
@@ -108,9 +128,11 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
     )
     console.print()
     inspection = setup.inspect(recipe, ctx)
-    console.print(screens.findings(inspection))
+    console.print(screens.findings(inspection, recipe.scope))
     if inspection.blocked:
-        console.print(screens.problem(f"{recipe.name} can't set up this project. Nothing was changed."))
+        console.print(
+            screens.problem(f"{recipe.name} can't set up this {recipe.scope}. Nothing was changed.")
+        )
         return 2
 
     try:
@@ -118,15 +140,15 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
     except Cancelled:
         console.print(screens.problem("Cancelled. Nothing was changed."))
         return 2
-    except (PinError, GitHubError, RecipeError) as error:
+    except (PinError, SettingsError, RecipeError) as error:
         console.print(screens.problem(str(error)))
         return 2
     plan = planned.plan
 
     console.print()
     console.print(screens.plan_table(plan))
-    if plan.setting_changes and repo is not None:
-        console.print(screens.settings_table(plan.setting_changes, repo.slug, None))
+    if plan.setting_changes and ctx.settings is not None:
+        console.print(screens.settings_table(plan.setting_changes, ctx.settings.title, ctx.settings.where))
 
     if not plan.has_changes:
         console.print(screens.done(f"{recipe.name} is up to date."))
@@ -141,22 +163,14 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
         return 2
 
     try:
-        if plan.file_changes and interactive and not _review(plan, prompter):
+        if plan.file_changes and interactive and not _review(plan, ctx.prompter):
             console.print(screens.problem("Cancelled. Nothing was changed."))
             return 2
         setup.apply_files(plan, ctx.files)
         if plan.file_changes:
             console.print(screens.done(_files_summary(plan)))
-        if plan.setting_changes and github is not None and repo is not None:
-            login = github.login()
-            if login is None:
-                console.print(screens.problem("The GitHub token was refused: run `gh auth login` again."))
-            elif prompter.confirm(f"Apply the {len(plan.setting_changes)} GitHub settings as {login}?", True):
-                for setting, failure in setup.apply_settings(plan, github, repo):
-                    if failure:
-                        console.print(screens.problem(f"{setting.label}: {failure}"))
-                    else:
-                        console.print(screens.done(f"{setting.label}: {setting.wanted}"))
+        if plan.setting_changes and ctx.settings is not None:
+            _apply_settings(plan, ctx.settings, ctx.prompter)
     except Cancelled:
         console.print(screens.problem("Cancelled."))
         return 2
@@ -165,7 +179,7 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
         for step in recipe.next_steps(inspection, planned.answers, repo.slug if repo else None):
             console.print()
             console.print(screens.next_step(step))
-    if plan.file_changes:
+    if plan.file_changes and recipe.scope is Scope.PROJECT:
         # the default branch requires the report check, so changes reach it through a pull request
         console.print(
             "\n Then open a pull request with these changes:\n"
@@ -173,6 +187,20 @@ def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: boo
             style="dim",
         )
     return 0
+
+
+def _apply_settings(plan: Plan, settings: Settings, prompter: Prompter) -> None:
+    try:
+        question = settings.question(len(plan.setting_changes))
+    except SettingsError as error:
+        console.print(screens.problem(str(error)))
+        return
+    if prompter.confirm(question, True):
+        for setting, failure in setup.apply_settings(plan, settings):
+            if failure:
+                console.print(screens.problem(f"{setting.label}: {failure}"))
+            else:
+                console.print(screens.done(f"{setting.label}: {setting.wanted}"))
 
 
 def _review(plan: Plan, prompter: Prompter) -> bool:

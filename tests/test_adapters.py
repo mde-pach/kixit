@@ -7,9 +7,9 @@ from githubkit import GitHub
 
 from kixit.adapters.files import LocalFiles
 from kixit.adapters.git import LocalGit
-from kixit.adapters.github import GitHubApi
+from kixit.adapters.github import GitHubApi, RepositorySettings
 from kixit.adapters.pins import GitHubTags, PinError, ref_for
-from kixit.core.ports import Repository
+from kixit.core.ports import Repository, SettingsError
 
 
 def test_files_round_trip(tmp_path: Path) -> None:
@@ -115,6 +115,13 @@ def test_environment_limited_to_v_tags() -> None:
         }
     )
     assert api.read_setting(REPO, "environment-pypi") == "v* tags only"
+
+
+def test_repository_settings_name_the_repository_and_need_a_login() -> None:
+    settings = RepositorySettings(github({}), REPO)
+    assert (settings.where, settings.read("environment-pypi")) == ("someone/demo", "missing")
+    with pytest.raises(SettingsError, match="gh auth login"):
+        settings.question(2)
 
 
 @pytest.mark.parametrize(

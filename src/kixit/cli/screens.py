@@ -7,7 +7,7 @@ from rich.table import Table
 from rich.text import Text
 
 from kixit.core.plan import FileChange, Kind, Plan, SettingChange
-from kixit.core.recipe import Finding, Inspection, Level, NextStep
+from kixit.core.recipe import Finding, Inspection, Level, NextStep, Scope
 
 SYMBOL = {
     Level.OK: ("✓", "green"),
@@ -15,6 +15,7 @@ SYMBOL = {
     Level.WARN: ("!", "yellow"),
     Level.BLOCK: ("✗", "red"),
 }
+FOUND_IN = {Scope.PROJECT: "Project", Scope.MACHINE: "This machine"}
 KIND = {Kind.CREATE: "green", Kind.UPDATE: "yellow", Kind.REMOVE: "red", Kind.UNCHANGED: "dim"}
 
 
@@ -30,14 +31,14 @@ def header(version: str, recipe: str | None, repo: str | None, branch: str | Non
     return text
 
 
-def findings(inspection: Inspection) -> RenderableType:
+def findings(inspection: Inspection, scope: Scope) -> RenderableType:
     table = Table.grid(padding=(0, 2))
     table.add_column(width=1)
     table.add_column(style="bold")
     table.add_column()
     for f in inspection.findings:
         table.add_row(*_finding_row(f))
-    return Group(Text(" Project", style="bold"), Panel(table, border_style="dim", padding=(0, 1)))
+    return Group(Text(f" {FOUND_IN[scope]}", style="bold"), Panel(table, border_style="dim", padding=(0, 1)))
 
 
 def _finding_row(f: Finding) -> tuple[Text, str, Text]:
@@ -90,17 +91,15 @@ def diff(change: FileChange, position: int, total: int) -> RenderableType:
     )
 
 
-def settings_table(changes: tuple[SettingChange, ...], repo: str, login: str | None) -> RenderableType:
+def settings_table(changes: tuple[SettingChange, ...], title: str, where: str) -> RenderableType:
     table = Table(box=None, padding=(0, 2), header_style="dim")
     table.add_column("setting")
     table.add_column("now")
     table.add_column("wanted")
     for s in changes:
         table.add_row(s.label, Text(s.current, style="red"), Text(s.wanted, style="green"))
-    title = Text.assemble((" GitHub settings", "bold"), (f" · {repo}", "dim"))
-    if login:
-        title.append(f" · as {login}", style="dim")
-    return Group(title, Panel(table, border_style="dim", padding=(0, 1)))
+    heading = Text.assemble((f" {title}", "bold"), (f" · {where}", "dim"))
+    return Group(heading, Panel(table, border_style="dim", padding=(0, 1)))
 
 
 def next_step(step: NextStep) -> Panel:

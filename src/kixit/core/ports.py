@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from kixit.core.plan import SettingChange
+
 
 class ProjectFiles(Protocol):
     """Files of the project kixit runs in, addressed by POSIX paths relative to its root."""
@@ -37,12 +39,25 @@ class Git(Protocol):
     def repository(self) -> Repository | None: ...
 
 
-class GitHub(Protocol):
-    def login(self) -> str | None: ...
+class SettingsError(RuntimeError):
+    """The settings can't be read or applied; the message says why."""
 
-    def read_setting(self, repo: Repository, key: str) -> str: ...
 
-    def apply_setting(self, repo: Repository, key: str) -> None: ...
+class Settings(Protocol):
+    """What a recipe sets that isn't a file: a repository's GitHub settings, the tools of a machine."""
+
+    title: str
+    """What they are, e.g. "GitHub settings"."""
+    where: str
+    """What they belong to, e.g. the repository."""
+
+    def read(self, key: str) -> str: ...
+
+    def question(self, count: int) -> str:
+        """What to ask before applying that many. Raises SettingsError when none could be applied."""
+        ...
+
+    def apply(self, change: SettingChange) -> None: ...
 
 
 class PackageIndex(Protocol):
