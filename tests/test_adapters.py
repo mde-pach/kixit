@@ -8,6 +8,7 @@ from githubkit import GitHub
 from kixit.adapters.files import LocalFiles
 from kixit.adapters.git import LocalGit
 from kixit.adapters.github import GitHubApi
+from kixit.adapters.pins import GitHubTags, PinError, ref_for
 from kixit.core.ports import Repository
 
 
@@ -114,3 +115,49 @@ def test_environment_limited_to_v_tags() -> None:
         }
     )
     assert api.read_setting(REPO, "environment-pypi") == "v* tags only"
+
+
+@pytest.mark.parametrize(
+    ("version", "ref"),
+    [
+        ("0.2.1", "v0.2.1"),
+        ("0.3.0rc1", "v0.3.0rc1"),
+        ("0.2.2.dev38+g9a25b17ea", "9a25b17ea"),  # a dev build: the commit it was built from
+        ("0.2.2.dev38+g9a25b17ea.d20261223", "9a25b17ea"),  # with local changes
+    ],
+)
+def test_the_ref_a_version_pins_to(version: str, ref: str) -> None:
+    assert ref_for(version)[0] == ref
+
+
+SHA = "9a25b17ea357dad3435d92bf96302a61d7a7b85a"
+
+
+def tags(routes: dict[str, tuple[int, object]]) -> GitHubTags:
+    return GitHubTags("mde-pach/kixit", GitHub(transport=Answers(routes)))
+
+
+def test_a_dev_build_pins_to_its_own_commit() -> None:
+    pins = tags({"/repos/mde-pach/kixit/commits/9a25b17ea": (200, {"sha": SHA})})
+    assert pins.commit_for("0.2.2.dev38+g9a25b17ea") == SHA
+
+
+def test_a_release_pins_to_its_tag() -> None:
+    pins = tags({"/repos/mde-pach/kixit/commits/v0.2.1": (200, {"sha": SHA})})
+    assert pins.commit_for("0.2.1") == SHA
+
+
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [
+        ("0.2.1", "mde-pach/kixit has no tag v0.2.1 (HTTP 404)"),
+        (
+            "0.2.2.dev1+g0000000ab",
+            "mde-pach/kixit has no commit 0000000ab: push it, or set KIXIT_PIN to a pushed commit (HTTP 404)",
+        ),
+    ],
+)
+def test_a_missing_pin_says_what_is_missing(version: str, message: str) -> None:
+    with pytest.raises(PinError) as raised:
+        tags({}).commit_for(version)
+    assert str(raised.value) == message
