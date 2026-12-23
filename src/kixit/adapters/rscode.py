@@ -20,6 +20,7 @@ import httpx2
 from githubkit import GitHub
 from githubkit.exception import GitHubException, RequestFailed
 
+from kixit.adapters import programs
 from kixit.core.plan import SettingChange
 from kixit.core.ports import SettingsError
 from kixit.core.recipe import RecipeError
@@ -77,10 +78,12 @@ class MachineSettings:
     def read(self, key: str) -> str:
         kind, _, name = key.partition(":")
         match kind:
+            case "program":
+                return MISSING  # asked for only where the machine doesn't have it
             case "tool":
                 return self._tools.get(name, MISSING)
             case "path":
-                return ON_PATH if _on_user_path(self.machine.shims) else NOT_ON_PATH
+                return ON_PATH if all(map(_on_user_path, self.machine.path)) else NOT_ON_PATH
             case "extension":
                 return self._extensions.get(name.lower(), MISSING)
             case "own":
@@ -100,15 +103,18 @@ class MachineSettings:
     def question(self, count: int) -> str:
         if self._running():
             raise SettingsError("Quit rscode, then run this again: it is open, and would undo the changes.")
-        return f"Apply {count} changes to the tools and extensions? The first time downloads about 1 GB."
+        what = f"{count} changes to the programs, tools and extensions"
+        return f"Apply {what}? The first time downloads over 1 GB."
 
     def apply(self, change: SettingChange) -> None:
         kind, _, name = change.key.partition(":")
         match kind:
+            case "program":
+                self._install(name, change.wanted)
             case "tool":
                 self._run([self._mise, "install", "--yes", f"{name}@{change.wanted}"])
             case "path":
-                _add_to_user_path(self.machine.shims)
+                _add_to_user_path([p for p in self.machine.path if not _on_user_path(p)])
             case "extension":
                 self._cli("--install-extension", f"{name}@{change.wanted}", "--force")
             case "own":
@@ -128,13 +134,13 @@ class MachineSettings:
 
     @property
     def _mise(self) -> str:
-        if self.machine.mise is None:
-            raise SettingsError("mise isn't installed")
         return shutil.which(self.machine.mise) or self.machine.mise
 
     @cached_property
     def _tools(self) -> dict[str, str]:
         """The wanted version where it is installed, else the newest that is."""
+        if not self.machine.has_mise:
+            return {}
         listed: dict[str, list[dict[str, str]]] = json.loads(
             self._run([self._mise, "ls", "--installed", "--json"])
         )
@@ -154,6 +160,8 @@ class MachineSettings:
 
     @cached_property
     def _extensions(self) -> dict[str, str]:
+        if self.machine.editor.version is None:
+            return {}
         listed = self._cli("--list-extensions", "--show-versions").splitlines()
         pairs = (line.strip().rsplit("@", 1) for line in listed if "@" in line)
         return {name.lower(): version for name, version in pairs}
@@ -172,8 +180,6 @@ class MachineSettings:
     def _cli(self, *args: str) -> str:
         """rscode's command line, started as its own launcher does."""
         editor = self.machine.editor
-        if editor is None:
-            raise SettingsError("rscode isn't installed")
         folders = [
             "--user-data-dir",
             str(self.machine.data),
@@ -188,7 +194,7 @@ class MachineSettings:
         """Whether an rscode is open on this data folder: its command line names the folder, or none for the
         user's own."""
         editor = self.machine.editor
-        if editor is None:
+        if editor.version is None:
             return False
         if self.machine.system is System.WINDOWS:
             query = "Get-CimInstance Win32_Process -Filter \"Name='rscode.exe'\" | ForEach-Object CommandLine"
@@ -204,6 +210,9 @@ class MachineSettings:
             if data in line or (own and "--user-data-dir" not in line):
                 return True
         return False
+
+    def _install(self, name: str, version: str) -> None:
+        programs.install(name, self.machine, version, interactive=self.interactive)
 
     # ── GitHub ───────────────────────────────────────────────────────────
 
@@ -236,27 +245,35 @@ class MachineSettings:
         if not self.interactive:
             raise SettingsError(f"confirm it in your browser: run gh {' '.join(args)}")
         command = [gh, *args, *(["--web"] if verb == "login" else [])]
-        if subprocess.run(command, check=False).returncode:
+        if subprocess.run(command, env=self._env(), check=False).returncode:
             raise SettingsError(f"run it again yourself: gh {' '.join(args)}")
 
     # ─────────────────────────────────────────────────────────────────────
 
     def _run(self, command: Sequence[str], env: Mapping[str, str] | None = None) -> str:
         """What a program prints. Run from the home folder: a project's own mise.toml isn't what is set up."""
-        done = subprocess.run(
-            command,
-            cwd=Path.home(),
-            env={**os.environ, **(env or {})},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                command,
+                cwd=Path.home(),
+                env={**self._env(), **(env or {})},
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+        except FileNotFoundError as error:
+            raise SettingsError(f"{Path(command[0]).name} isn't installed") from error
         if done.returncode:
             said = (done.stderr or done.stdout).strip().splitlines()
             raise SettingsError(" ".join(said[-3:]) or f"{command[0]} failed ({done.returncode})")
         return done.stdout
+
+    def _env(self) -> dict[str, str]:
+        """The tools' stand-ins call mise, which a terminal opened before it was installed doesn't find."""
+        found = [str(p) for p in (*self.machine.path, self.machine.git and self.machine.git / "cmd") if p]
+        return {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), *found])}
 
 
 def read_disabled(state: Path) -> list[str]:
@@ -301,14 +318,14 @@ def _user_path() -> tuple[str, int]:
     return str(value), kind
 
 
-def _add_to_user_path(folder: Path) -> None:
+def _add_to_user_path(folders: Sequence[Path]) -> None:
     if sys.platform != "win32":
         return
     import ctypes
     import winreg
 
     value, kind = _user_path()
-    parts = [str(folder), *(part for part in value.split(";") if part)]
+    parts = [*map(str, folders), *(part for part in value.split(";") if part)]
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as key:
         winreg.SetValueEx(key, "Path", 0, kind, ";".join(parts))
     # Tells the running programs, so that one started from now on has it.

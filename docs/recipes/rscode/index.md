@@ -19,19 +19,21 @@ Run it again to update: it installs the latest release of
 editor on the three systems. The plan names that release. The setup is applied as it was tested: there is
 nothing to choose.
 
-## Requirements
+## What it installs
 
-- rscode, from [its releases](https://github.com/rokartur/rscode/releases). Quit it before applying: an open
-  rscode would undo part of the changes.
-- [mise](https://mise.jdx.dev/installing-mise.html), which installs the command-line tools:
+Nothing is needed beforehand but [uv](https://docs.astral.sh/uv/), which runs kixit. What the machine already
+has is left as it is; the rest is in the plan, and installed once you confirm:
 
-| System | Install mise |
-|---|---|
-| macOS | `brew install mise` |
-| Linux | `curl https://mise.run \| sh` |
-| Windows | `winget install jdx.mise` |
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| rscode, at the tested version | in Applications | its package, with your distribution's package manager | for your user |
+| [mise](https://mise.jdx.dev), which installs the command-line tools | `~/.local/bin` | `~/.local/bin` | `%LOCALAPPDATA%\Programs\mise` |
+| Git | Apple's command line tools: confirm it in the window macOS opens | your distribution's package | Git for Windows, for your user |
 
-The first run downloads about 1 GB.
+On Linux, `sudo` asks for your password: apt, dnf, zypper and pacman are supported. Windows doesn't need an
+administrator. Each download is checked against its release's checksum. The first run downloads over 1 GB.
+
+If rscode is open, quit it before applying: it would undo part of the changes.
 
 ## What it changes
 
@@ -55,4 +57,4 @@ Models for local completion aren't downloaded: the editor offers them when you f
 | | macOS | Linux | Windows |
 |---|---|---|---|
 | Dockerfile formatting (dockerfmt has no Windows build) | yes | yes | no |
-| "Fix with Local Model" on a failing test, which runs an agent in a sandbox | yes | with the packages `bubblewrap`, `socat` and `ripgrep` | no: use Claude |
+| "Fix with Local Model" on a failing test, which runs an agent in a sandbox | yes | yes: `bubblewrap`, `socat` and `ripgrep` are installed for it | no: use Claude |

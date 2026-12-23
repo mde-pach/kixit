@@ -1,16 +1,20 @@
 """The rscode recipe, on a small setup and a machine that is a folder."""
 
+import contextlib
 import dataclasses
+import hashlib
 import json
 import sys
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
+import httpx2
 import pytest
 from fakes import ScriptedPrompter
 
 from kixit.adapters import machine as machine_adapter
+from kixit.adapters import programs as programs_adapter
 from kixit.adapters.machine import MachineFiles
 from kixit.adapters.rscode import MachineSettings, read_disabled, write_disabled
 from kixit.app import setup
@@ -99,6 +103,9 @@ class Programs(MachineSettings):
 
     def _running(self) -> bool:
         return self.open
+
+    def _install(self, name: str, version: str) -> None:
+        self.did.append(f"{name} {version}" if name == "rscode" else name)
 
     def _gh(self) -> str | None:
         return "gh"
@@ -196,19 +203,72 @@ def test_a_shell_that_already_starts_mise_is_left_alone(bundle: Bundle, home: Pa
     assert str(home / ".zshrc") not in recipe.render(inspection, answers, "", "1", "main", None)
 
 
-@pytest.mark.parametrize("missing", ["editor", "mise"])
-def test_without_rscode_or_mise_it_says_how_to_install_them(
-    bundle: Bundle, home: Path, missing: str, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_bare_machine_gets_everything(bundle: Bundle, home: Path) -> None:
     machine = make_machine(home)
-    machine = (
-        dataclasses.replace(machine, editor=None)
-        if missing == "editor"
-        else dataclasses.replace(machine, mise=None)
+    machine = dataclasses.replace(
+        machine,
+        editor=dataclasses.replace(machine.editor, version=None),
+        mise=str(home / "bin" / "mise"),
+        has_mise=False,
+        missing=("git",),
     )
-    assert run(bundle, Programs(machine, bundle)) == 2
-    assert list(home.iterdir()) == []
-    assert "install it first" in " ".join(capsys.readouterr().out.lower().split())
+    programs = Programs(machine, bundle)
+    programs.tools, programs.extensions = {}, {}
+    assert run(bundle, programs, dry_run=True) == 1
+    assert programs.did == []
+    assert run(bundle, programs) == 0
+    assert programs.did[:3] == ["packages", f"rscode {bundle.rscode}", "mise"], "before what needs them"
+    assert set(programs.tools) == {"gh", "github:a/fmt"}
+    assert set(programs.extensions) == {"some.lint", "some.astro", "me.early"}
+    assert str(home / "bin" / "mise") in (home / ".zshrc").read_text(encoding="utf-8")
+
+
+class Release:
+    """GitHub's answers for one release with one file."""
+
+    def __init__(self, digest: str | None) -> None:
+        self.rest = self.repos = self
+        self.asset = {"name": "a.zip", "browser_download_url": "https://x.test/a.zip", "digest": digest}
+
+    def get_latest_release(self, *_: str) -> "Release":
+        return self
+
+    def json(self) -> dict[str, object]:
+        return {"tag_name": "v1", "assets": [self.asset]}
+
+
+@pytest.mark.parametrize("right", [True, False])
+def test_a_download_must_have_its_checksum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, right: bool
+) -> None:
+    content = b"the program"
+    digest = f"sha256:{hashlib.sha256(content).hexdigest()}" if right else None
+    monkeypatch.setattr(programs_adapter, "GitHub", lambda _: Release(digest))
+    monkeypatch.setattr(programs_adapter, "token", lambda: None)
+
+    @contextlib.contextmanager
+    def stream(*_: object, **__: object) -> Iterator[httpx2.Response]:
+        yield httpx2.Response(200, content=content, request=httpx2.Request("GET", "https://x.test"))
+
+    monkeypatch.setattr(httpx2, "stream", stream)
+    if right:
+        file = programs_adapter.download("a/b", None, lambda n: n == "a.zip", tmp_path)
+        assert file.read_bytes() == content
+    else:
+        with pytest.raises(SettingsError, match="checksum"):
+            programs_adapter.download("a/b", None, lambda n: n == "a.zip", tmp_path)
+
+
+@pytest.mark.parametrize("system", [System.LINUX, System.WINDOWS])
+def test_a_bare_machine_is_known_as_one(home: Path, monkeypatch: pytest.MonkeyPatch, system: System) -> None:
+    monkeypatch.setattr(machine_adapter, "system", lambda: system)
+    monkeypatch.setattr(machine_adapter, "editor_in", lambda *_: None)
+    empty = {"PATH": str(home), "PROGRAMFILES": str(home), "LOCALAPPDATA": str(home / "local")}
+    found = machine_adapter.find(empty, home)
+    assert (found.editor.version, found.has_mise, found.missing[0]) == (None, False, "git")
+    if system is System.WINDOWS:
+        assert found.editor.program == home / "local" / "Programs" / "RSCode" / "rscode.exe"
+        assert found.path == (found.shims, home / "local" / "Programs" / "mise")
 
 
 def test_unreadable_settings_are_not_replaced(bundle: Bundle, home: Path) -> None:

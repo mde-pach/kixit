@@ -6,17 +6,12 @@ from kixit.recipes.rscode import jsonc
 from kixit.recipes.rscode.bundle import Bundle, Tool
 from kixit.recipes.rscode.machine import Machine, Shell, System
 
-RSCODE = "https://github.com/rokartur/rscode/releases"
-MISE = {
-    System.MACOS: "brew install mise",
-    System.LINUX: "curl https://mise.run | sh",
-    System.WINDOWS: "winget install jdx.mise",
-}
 MARK = "# kixit rscode"
 """On what the recipe writes in files that are the user's too, or that only it writes."""
 
 ON_PATH, NOT_ON_PATH = "on PATH", "not on PATH"
 GONE = "removed"
+INSTALLED = "installed"
 SIGNED_IN = "signed in"
 
 
@@ -41,17 +36,19 @@ class RSCode:
     def inspect(self, files: ProjectFiles, index: PackageIndex | None) -> Inspection:
         m = self.machine
         findings = [Finding("setup", self.bundle.version, "the latest tested settings and extensions")]
-        if m.editor is None:
-            findings.append(Finding("rscode", "not found", f"install it first: {RSCODE}", Level.BLOCK))
+        if m.editor.version is None:
+            findings.append(Finding("rscode", "not installed", f"kixit installs {self.bundle.rscode}"))
         elif m.editor.version != self.bundle.rscode:
             tested = f"the setup was tested with {self.bundle.rscode}"
             findings.append(Finding("rscode", m.editor.version, tested, Level.NOTE))
         else:
             findings.append(Finding("rscode", m.editor.version))
-        if m.mise is None:
-            findings.append(Finding("mise", "not found", f"install it first: {MISE[m.system]}", Level.BLOCK))
-        else:
-            findings.append(Finding("mise", "installed"))
+        installs = "kixit installs it: it installs the command-line tools"
+        findings.append(
+            Finding("mise", INSTALLED) if m.has_mise else Finding("mise", "not installed", installs)
+        )
+        if m.missing:
+            findings.append(Finding(", ".join(m.missing), "not installed", "kixit installs what is missing"))
         findings.append(self._settings_finding(files.read(m.settings)))
         if m.system is not System.WINDOWS and m.shell is None:
             how = f"add {m.shims} to your PATH yourself"
@@ -96,7 +93,7 @@ class RSCode:
         }
         for path, text in self.bundle.home.items():
             files[str(m.tool_config / path)] = text
-        if m.shell is not None and m.mise is not None and not inspection.facts["activated"]:
+        if m.shell is not None and not inspection.facts["activated"]:
             startup = str(inspection.facts["startup"] or "")
             before = startup if not startup or startup.endswith("\n") else startup + "\n"
             files[str(m.shell.startup)] = before + startup_line(m.shell, m.mise) + "\n"
@@ -104,9 +101,7 @@ class RSCode:
 
     def user_settings(self) -> dict[str, object]:
         """The setup's settings on this machine: its own paths, without what it has no tool for."""
-        paths = {"${tombi}": self.machine.shim("tombi")}
-        if self.machine.editor is not None:
-            paths["${bun}"] = str(self.machine.editor.bun)
+        paths = {"${tombi}": self.machine.shim("tombi"), "${bun}": str(self.machine.editor.bun)}
         left_out = self.bundle.left_out.get(self.machine.system, ())
         return {
             key: paths.get(value, value) if isinstance(value, str) else value
@@ -118,8 +113,16 @@ class RSCode:
         return tuple(t for t in self.bundle.tools if not t.systems or self.machine.system in t.systems)
 
     def settings(self, inspection: Inspection) -> list[WantedSetting]:
-        """In the order they are applied: GitHub's sign-in needs the tools, disabling needs the extensions."""
-        wanted = [WantedSetting(f"tool:{t.name}", t.name, t.version) for t in self.tools()]
+        """In the order they are applied: the tools need mise, GitHub's sign-in needs the tools, disabling
+        needs the extensions."""
+        m, wanted = self.machine, []
+        if m.missing:
+            wanted.append(WantedSetting("program:packages", ", ".join(m.missing), INSTALLED))
+        if m.editor.version is None:
+            wanted.append(WantedSetting("program:rscode", "rscode", self.bundle.rscode))
+        if not m.has_mise:
+            wanted.append(WantedSetting("program:mise", "mise", INSTALLED))
+        wanted += [WantedSetting(f"tool:{t.name}", t.name, t.version) for t in self.tools()]
         if self.machine.system is System.WINDOWS:
             wanted.append(WantedSetting("path", "mise's tools", ON_PATH))
         wanted += [
