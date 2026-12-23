@@ -2,7 +2,7 @@ import tomllib
 
 import pytest
 from conftest import pyproject
-from fakes import FakeGitHub, FakeIndex, FixedPins, MemoryFiles, ScriptedPrompter
+from fakes import FakeIndex, FakeSettings, FixedPins, MemoryFiles, ScriptedPrompter
 
 from kixit.app import setup
 from kixit.core.plan import Kind
@@ -23,7 +23,7 @@ def run(
     files: MemoryFiles,
     *answers: object,
     customise: bool = False,
-    github: FakeGitHub | None = None,
+    github: FakeSettings | None = None,
     on_pypi: bool | None = None,
 ) -> setup.Planned:
     ctx = setup.Context(
@@ -248,21 +248,21 @@ def test_blocked_projects(files: dict[str, str], label: str) -> None:
 
 
 def test_settings_only_lists_what_differs() -> None:
-    github = FakeGitHub({"environment-pypi": "v* tags only", "actions-open-prs": "off"})
+    github = FakeSettings({"environment-pypi": "v* tags only", "actions-open-prs": "off"})
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, github=github)
     assert [s.key for s in planned.plan.setting_changes] == ["ruleset-required", "actions-open-prs"]
 
 
 def test_pages_setting_only_with_docs() -> None:
     files = MemoryFiles({"pyproject.toml": INDEPENDENT, "mkdocs.yml": "site_name: demo\n"})
-    planned = run(files, *DEFAULTS, github=FakeGitHub({}))
+    planned = run(files, *DEFAULTS, github=FakeSettings({}))
     assert "pages-gh-pages" in [s.key for s in planned.plan.setting_changes]
 
 
 def test_one_failing_setting_does_not_stop_the_others() -> None:
-    github = FakeGitHub({}, failing=frozenset({"ruleset-required"}))
+    github = FakeSettings({}, failing=frozenset({"ruleset-required"}))
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, github=github)
-    results = setup.apply_settings(planned.plan, github, REPO)
+    results = setup.apply_settings(planned.plan, github)
     assert [(s.key, e is not None) for s, e in results] == [
         ("environment-pypi", False),
         ("ruleset-required", True),

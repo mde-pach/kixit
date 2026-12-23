@@ -3,7 +3,8 @@
 import fnmatch
 from collections.abc import Sequence
 
-from kixit.core.ports import Choice, Repository
+from kixit.core.plan import SettingChange
+from kixit.core.ports import Choice, SettingsError
 
 
 class MemoryFiles:
@@ -54,22 +55,31 @@ class FixedPins:
         return "a" * 40
 
 
-class FakeGitHub:
-    def __init__(self, settings: dict[str, str], failing: frozenset[str] = frozenset()) -> None:
+class FakeSettings:
+    title = "GitHub settings"
+    where = "someone/demo"
+
+    def __init__(
+        self, settings: dict[str, str], failing: frozenset[str] = frozenset(), refused: str = ""
+    ) -> None:
         self.settings = settings
         self.failing = failing
+        self.refused = refused
         self.applied: list[str] = []
 
-    def login(self) -> str | None:
-        return "someone"
-
-    def read_setting(self, repo: Repository, key: str) -> str:
+    def read(self, key: str) -> str:
         return self.settings.get(key, "missing")
 
-    def apply_setting(self, repo: Repository, key: str) -> None:
-        if key in self.failing:
-            raise RuntimeError(f"HTTP 403 for {key}")
-        self.applied.append(key)
+    def question(self, count: int) -> str:
+        if self.refused:
+            raise SettingsError(self.refused)
+        return f"Apply {count}?"
+
+    def apply(self, change: SettingChange) -> None:
+        if change.key in self.failing:
+            raise RuntimeError(f"HTTP 403 for {change.key}")
+        self.settings[change.key] = change.wanted
+        self.applied.append(change.key)
 
 
 class FakeIndex:

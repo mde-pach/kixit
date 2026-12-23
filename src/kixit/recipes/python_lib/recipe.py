@@ -10,7 +10,7 @@ import jinja2
 import yaml
 
 from kixit.core.ports import Choice, PackageIndex, ProjectFiles, Prompter
-from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, WantedSetting
+from kixit.core.recipe import Answers, Finding, Inspection, Level, NextStep, Scope, WantedSetting
 from kixit.recipes.python_lib import badges, dependabot, keep, project, tools, versioning
 from kixit.recipes.python_lib import classifiers as cls
 
@@ -45,7 +45,11 @@ OUTLINE = (
 
 class PythonLib:
     name = "python-lib"
-    central = CENTRAL
+    scope = Scope.PROJECT
+    central: str | None = CENTRAL
+
+    def owns(self, text: str) -> bool:
+        return _owned(text)
 
     # -- inspect -----------------------------------------------------------------------------
     def inspect(self, files: ProjectFiles, index: PackageIndex | None) -> Inspection:

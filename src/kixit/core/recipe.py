@@ -12,6 +12,13 @@ class RecipeError(RuntimeError):
     """The recipe can't go on; the message says why. Nothing has been written."""
 
 
+class Scope(StrEnum):
+    PROJECT = "project"
+    """Files of the project kixit runs in, and its repository's settings."""
+    MACHINE = "machine"
+    """The user's own files and tools, whatever the folder kixit runs in."""
+
+
 class Level(StrEnum):
     OK = "ok"
     NOTE = "note"
@@ -66,8 +73,13 @@ class NextStep:
 
 class Recipe(Protocol):
     name: str
-    central: str
-    """The repository holding the central workflows this recipe's files call."""
+    scope: Scope
+    central: str | None
+    """The repository holding the central workflows this recipe's files call; None when they call none."""
+
+    def owns(self, text: str) -> bool:
+        """Whether this recipe wrote the file: only then may it remove it without asking."""
+        ...
 
     def inspect(self, files: ProjectFiles, index: PackageIndex | None) -> Inspection: ...
 
@@ -88,7 +100,10 @@ class Recipe(Protocol):
         branch: str,
         slug: str | None,
     ) -> dict[str, str | None]:
-        """Path → full text of each owned file (None: the file must not exist). slug: owner/name on GitHub."""
+        """Path → full text of each owned file (None: the file must not exist).
+
+        pin: the commit of the central workflows, empty without `central`. slug: owner/name on GitHub.
+        """
         ...
 
     def settings(self, inspection: Inspection) -> list[WantedSetting]: ...

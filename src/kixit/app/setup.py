@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from kixit.core.plan import FileChange, Kind, Plan, SettingChange
-from kixit.core.ports import GitHub, PackageIndex, Pins, ProjectFiles, Prompter, Repository
+from kixit.core.ports import PackageIndex, Pins, ProjectFiles, Prompter, Repository, Settings
 from kixit.core.recipe import Answers, Inspection, Recipe
 
 
@@ -11,8 +11,8 @@ from kixit.core.recipe import Answers, Inspection, Recipe
 class Context:
     files: ProjectFiles
     repo: Repository | None
-    github: GitHub | None
-    pins: Pins
+    settings: Settings | None
+    pins: Pins | None
     prompter: Prompter
     version: str
     index: PackageIndex | None = None
@@ -34,7 +34,7 @@ def plan(recipe: Recipe, ctx: Context, inspection: Inspection, customise: bool) 
     previous = recipe.previous_answers(ctx.files)
     first_run = previous is None
     answers = recipe.ask(inspection, previous or Answers(), ctx.prompter, customise or first_run)
-    pin = ctx.pins.commit_for(ctx.version)
+    pin = ctx.pins.commit_for(ctx.version) if ctx.pins else ""
     branch = ctx.repo.default_branch if ctx.repo else "main"
     slug = ctx.repo.slug if ctx.repo else None
     rendered = recipe.render(inspection, answers, pin, ctx.version, branch, slug)
@@ -45,7 +45,7 @@ def plan(recipe: Recipe, ctx: Context, inspection: Inspection, customise: bool) 
         old = ctx.files.read(path)
         if old is None and new is None:
             continue
-        ours = old is not None and f"uses: {recipe.central}/" in old
+        ours = old is not None and recipe.owns(old)
         if new is None and not ours and path not in removing:
             continue  # only remove files this recipe wrote, or ones the user chose to remove
         if path in removing:
@@ -57,9 +57,9 @@ def plan(recipe: Recipe, ctx: Context, inspection: Inspection, customise: bool) 
         changes.append(FileChange.between(path, old, new, reason))
 
     settings: list[SettingChange] = []
-    if ctx.github is not None and ctx.repo is not None:
+    if ctx.settings is not None:
         for wanted in recipe.settings(inspection):
-            current = ctx.github.read_setting(ctx.repo, wanted.key)
+            current = ctx.settings.read(wanted.key)
             settings.append(SettingChange(wanted.key, wanted.label, current, wanted.wanted))
     return Planned(inspection, Plan(recipe.name, tuple(changes), tuple(settings)), answers, first_run)
 
@@ -72,12 +72,12 @@ def apply_files(plan: Plan, files: ProjectFiles) -> None:
             files.write(change.path, change.new)
 
 
-def apply_settings(plan: Plan, github: GitHub, repo: Repository) -> list[tuple[SettingChange, str | None]]:
+def apply_settings(plan: Plan, target: Settings) -> list[tuple[SettingChange, str | None]]:
     """Apply each needed setting; returns each with its error message, or None when it worked."""
     results: list[tuple[SettingChange, str | None]] = []
     for setting in plan.setting_changes:
         try:
-            github.apply_setting(repo, setting.key)
+            target.apply(setting)
         except Exception as error:  # one failed setting must not hide the others
             results.append((setting, str(error)))
         else:

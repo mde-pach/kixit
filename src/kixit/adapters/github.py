@@ -10,7 +10,8 @@ from githubkit_schemas.latest.types import (
     RepositoryRulesetConditionsType,
 )
 
-from kixit.core.ports import Repository
+from kixit.core.plan import SettingChange
+from kixit.core.ports import Repository, SettingsError
 
 ACTIONS_APP_ID = 15368  # the GitHub Actions app: the required check must come from it
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -19,7 +20,7 @@ RULESET = "kixit"
 REQUIRED_CHECK = "report / report"
 
 
-class GitHubError(RuntimeError):
+class GitHubError(SettingsError):
     pass
 
 
@@ -209,3 +210,26 @@ class GitHubApi:
             self.gh.rest.repos.update_information_about_pages_site(
                 o, r, source={"branch": "gh-pages", "path": "/"}
             )
+
+
+class RepositorySettings:
+    """The GitHub settings of one repository."""
+
+    title = "GitHub settings"
+
+    def __init__(self, api: GitHubApi, repo: Repository) -> None:
+        self.api = api
+        self.repo = repo
+        self.where = repo.slug
+
+    def read(self, key: str) -> str:
+        return self.api.read_setting(self.repo, key)
+
+    def question(self, count: int) -> str:
+        login = self.api.login()
+        if login is None:
+            raise GitHubError("The GitHub token was refused: run `gh auth login` again.")
+        return f"Apply the {count} GitHub settings as {login}?"
+
+    def apply(self, change: SettingChange) -> None:
+        self.api.apply_setting(self.repo, change.key)
