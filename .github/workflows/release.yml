@@ -15,13 +15,13 @@ concurrency:
 
 jobs:
   build:
-    uses: mde-pach/kixit/.github/workflows/python-build.yml@1c0ecae0eef507016e51bfc64ed813d8f3baecd1 # v0.2.2.dev39+g1c0ecae0e
+    uses: mde-pach/kixit/.github/workflows/python-build.yml@c66f3599a2e770c7fded3119b2f303906da7e11b # v0.2.2.dev39+g1c0ecae0e
     permissions: {contents: read}
 
   # the tagged commit passed CI, the tag matches the version, the release notes
   prepare:
     needs: build
-    uses: mde-pach/kixit/.github/workflows/python-release.yml@1c0ecae0eef507016e51bfc64ed813d8f3baecd1 # v0.2.2.dev39+g1c0ecae0e
+    uses: mde-pach/kixit/.github/workflows/python-release.yml@c66f3599a2e770c7fded3119b2f303906da7e11b # v0.2.2.dev39+g1c0ecae0e
     permissions: {contents: read, checks: read}
     with:
       version: ${{ needs.build.outputs.version }}
@@ -41,10 +41,10 @@ jobs:
 
   github-release:
     needs: publish
-    uses: mde-pach/kixit/.github/workflows/python-released.yml@1c0ecae0eef507016e51bfc64ed813d8f3baecd1 # v0.2.2.dev39+g1c0ecae0e
+    uses: mde-pach/kixit/.github/workflows/python-released.yml@c66f3599a2e770c7fded3119b2f303906da7e11b # v0.2.2.dev39+g1c0ecae0e
     permissions: {contents: write}
 
   docs:
     needs: publish
-    uses: mde-pach/kixit/.github/workflows/python-docs.yml@1c0ecae0eef507016e51bfc64ed813d8f3baecd1 # v0.2.2.dev39+g1c0ecae0e
+    uses: mde-pach/kixit/.github/workflows/python-docs.yml@c66f3599a2e770c7fded3119b2f303906da7e11b # v0.2.2.dev39+g1c0ecae0e
     permissions: {contents: write, actions: read, pull-requests: write}
