@@ -124,7 +124,7 @@ class RSCode:
             wanted.append(WantedSetting("program:mise", "mise", INSTALLED))
         wanted += [WantedSetting(f"tool:{t.name}", t.name, t.version) for t in self.tools()]
         if self.machine.system is System.WINDOWS:
-            wanted.append(WantedSetting("path", "mise's tools", ON_PATH))
+            wanted.append(WantedSetting("path", "programs and tools", ON_PATH))
         wanted += [
             WantedSetting(f"extension:{name}", name, version)
             for name, version in self.bundle.extensions.items()

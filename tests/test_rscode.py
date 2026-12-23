@@ -294,7 +294,12 @@ def test_a_bare_machine_is_known_as_one(home: Path, monkeypatch: pytest.MonkeyPa
     assert (found.editor.version, found.has_mise, found.missing[0]) == (None, False, "git")
     if system is System.WINDOWS:
         assert found.editor.program == home / "local" / "Programs" / "RSCode" / "rscode.exe"
-        assert found.path == (found.shims, home / "local" / "Programs" / "mise")
+        git = home / "local" / "Programs" / "Git" / "cmd"
+        assert found.path == (found.shims, home / "local" / "Programs" / "mise", git)
+        git.mkdir(parents=True)
+        (git / "git.exe").write_text("", encoding="utf-8")
+        found = machine_adapter.find(empty, home)
+        assert (found.missing, found.path[-1]) == ((), git), "there, but a terminal doesn't find it"
 
 
 def test_unreadable_settings_are_not_replaced(bundle: Bundle, home: Path) -> None:

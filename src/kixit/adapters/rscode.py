@@ -273,8 +273,10 @@ class MachineSettings:
 
     def _env(self) -> dict[str, str]:
         """The tools' stand-ins call mise, which a terminal opened before it was installed doesn't find."""
-        found = [str(p) for p in (*self.machine.path, self.machine.git and self.machine.git / "cmd") if p]
-        return {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), *found])}
+        return {
+            **os.environ,
+            "PATH": os.pathsep.join([os.environ.get("PATH", ""), *map(str, self.machine.path)]),
+        }
 
 
 def reason(output: str) -> str:

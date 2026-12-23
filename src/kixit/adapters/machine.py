@@ -129,7 +129,9 @@ def _mise_folder(here: System, home: Path, local: Path) -> Path:
     return local / "Programs" / "mise" if here is System.WINDOWS else home / ".local" / "bin"
 
 
-def _git(env: Mapping[str, str], local: Path) -> Path:
+def _git(env: Mapping[str, str], local: Path) -> Path | None:
+    if shutil.which("git", path=env.get("PATH")):
+        return None
     everyone = Path(env.get("PROGRAMFILES", "C:/Program Files")) / "Git"
     return everyone if (everyone / "cmd" / "git.exe").is_file() else local / "Programs" / "Git"
 
@@ -137,13 +139,18 @@ def _git(env: Mapping[str, str], local: Path) -> Path:
 def _missing(here: System, env: Mapping[str, str], git: Path | None) -> tuple[str, ...]:
     path = env.get("PATH")
     if here is System.WINDOWS:
-        there = shutil.which("git", path=path) or (git and (git / "cmd" / "git.exe").is_file())
-        return () if there else ("git",)
+        return ("git",) if git and not (git / "cmd" / "git.exe").is_file() else ()
     if here is System.MACOS:  # /usr/bin/git is there without Apple's tools, and only asks for them
-        tools = subprocess.run(["xcode-select", "-p"], capture_output=True, check=False).returncode == 0
-        return () if tools or _own_git(path) else ("git",)
+        return () if _own_git(path) or _apple_tools() else ("git",)
     needed = {"git": "git", "bwrap": "bubblewrap", "socat": "socat", "rg": "ripgrep"}
     return tuple(package for program, package in needed.items() if not shutil.which(program, path=path))
+
+
+def _apple_tools() -> bool:
+    command = shutil.which("xcode-select")
+    if command is None:
+        return False
+    return subprocess.run([command, "-p"], capture_output=True, check=False).returncode == 0
 
 
 def _own_git(path: str | None) -> bool:
