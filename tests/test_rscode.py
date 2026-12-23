@@ -17,7 +17,7 @@ from fakes import ScriptedPrompter
 from kixit.adapters import machine as machine_adapter
 from kixit.adapters import programs as programs_adapter
 from kixit.adapters.machine import MachineFiles
-from kixit.adapters.rscode import MachineSettings, read_disabled, write_disabled
+from kixit.adapters.rscode import MachineSettings, read_disabled, reason, write_disabled
 from kixit.app import setup
 from kixit.cli.main import execute
 from kixit.core.ports import SettingsError, SettingsStop
@@ -395,3 +395,9 @@ def test_the_machine_is_found_from_its_environment(
     assert found.editor is not None
     assert (found.editor.version, found.mise) == ("1.2.0.5", str(mise))
     assert found.shims == home / ".local" / "share" / "mise" / "shims"
+
+
+def test_a_failed_tool_says_why() -> None:
+    said = "mise ERROR Failed to install poetry\nmise ERROR Version: 1\nmise ERROR Run with --verbose"
+    assert reason(said) == "Failed to install poetry"
+    assert reason("a\nb\nc\nd\n") == "b c d"

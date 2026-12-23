@@ -70,6 +70,8 @@ def _rscode(machine: Machine, version: str, folder: Path, *, interactive: bool) 
         manager = _manager()
         ending = MANAGERS[manager][0]
         file = download(RSCODE, tag, lambda n: n == f"RSCode-{version}-linux-{arch}{ending}", folder)
+        if manager == "pacman":  # rscode is built on OpenSSL 3; its package asks for any, and Arch is at 4
+            _install_packages(manager, ["openssl-3"], interactive=interactive)
         folder.chmod(0o755)  # apt reads it as a user of its own
         _install_packages(manager, [str(file)], interactive=interactive)
 

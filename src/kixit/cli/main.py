@@ -110,7 +110,7 @@ def rscode(
         try:
             if setup_from is None:
                 latest_setup(Path(unpacked), github_token())
-            bundle = rscode_bundle.load(setup_from or Path(unpacked))
+            bundle = rscode_bundle.load(setup_from.resolve() if setup_from else Path(unpacked))
         except RecipeError as error:
             console.print(screens.problem(str(error)))
             return 2

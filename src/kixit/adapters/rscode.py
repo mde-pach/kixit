@@ -266,14 +266,23 @@ class MachineSettings:
         except FileNotFoundError as error:
             raise SettingsError(f"{Path(command[0]).name} isn't installed") from error
         if done.returncode:
-            said = (done.stderr or done.stdout).strip().splitlines()
-            raise SettingsError(" ".join(said[-3:]) or f"{command[0]} failed ({done.returncode})")
+            raise SettingsError(
+                reason(done.stderr or done.stdout) or f"{command[0]} failed ({done.returncode})"
+            )
         return done.stdout
 
     def _env(self) -> dict[str, str]:
         """The tools' stand-ins call mise, which a terminal opened before it was installed doesn't find."""
         found = [str(p) for p in (*self.machine.path, self.machine.git and self.machine.git / "cmd") if p]
         return {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), *found])}
+
+
+def reason(output: str) -> str:
+    """The end of what a failed program said; for mise, its errors, without its version and advice."""
+    lines = [line.strip() for line in re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines() if line.strip()]
+    errors = [line.partition("ERROR")[2].strip() for line in lines if line.startswith("mise ERROR")]
+    errors = [line for line in errors if not line.startswith(("Version:", "Run with"))]
+    return " ".join(errors[:3] or lines[-3:])
 
 
 def read_disabled(state: Path) -> list[str]:
