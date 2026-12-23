@@ -650,10 +650,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#requirements" class="md-nav__link">
+  <a href="#what-it-installs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Requirements
+        What it installs
       
     </span>
   </a>
@@ -725,10 +725,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#requirements" class="md-nav__link">
+  <a href="#what-it-installs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Requirements
+        What it installs
       
     </span>
   </a>
@@ -812,35 +812,42 @@ Rust: settings, extensions and the command-line tools they call. Works on macOS,
 <a href="https://github.com/mde-pach/rscode-setup">rscode-setup</a>, where the setup is made and tested inside the
 editor on the three systems. The plan names that release. The setup is applied as it was tested: there is
 nothing to choose.</p>
-<h2 id="requirements">Requirements</h2>
-<ul>
-<li>rscode, from <a href="https://github.com/rokartur/rscode/releases">its releases</a>. Quit it before applying: an open
-  rscode would undo part of the changes.</li>
-<li><a href="https://mise.jdx.dev/installing-mise.html">mise</a>, which installs the command-line tools:</li>
-</ul>
+<h2 id="what-it-installs">What it installs</h2>
+<p>Nothing is needed beforehand but <a href="https://docs.astral.sh/uv/">uv</a>, which runs kixit. What the machine already
+has is left as it is; the rest is in the plan, and installed once you confirm:</p>
 <table>
 <thead>
 <tr>
-<th>System</th>
-<th>Install mise</th>
+<th></th>
+<th>macOS</th>
+<th>Linux</th>
+<th>Windows</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>macOS</td>
-<td><code>brew install mise</code></td>
+<td>rscode, at the tested version</td>
+<td>in Applications</td>
+<td>its package, with your distribution's package manager</td>
+<td>for your user</td>
 </tr>
 <tr>
-<td>Linux</td>
-<td><code>curl https://mise.run \| sh</code></td>
+<td><a href="https://mise.jdx.dev">mise</a>, which installs the command-line tools</td>
+<td><code>~/.local/bin</code></td>
+<td><code>~/.local/bin</code></td>
+<td><code>%LOCALAPPDATA%\Programs\mise</code></td>
 </tr>
 <tr>
-<td>Windows</td>
-<td><code>winget install jdx.mise</code></td>
+<td>Git</td>
+<td>Apple's command line tools: confirm it in the window macOS opens</td>
+<td>your distribution's package</td>
+<td>Git for Windows, for your user</td>
 </tr>
 </tbody>
 </table>
-<p>The first run downloads about 1 GB.</p>
+<p>On Linux, <code>sudo</code> asks for your password: apt, dnf, zypper and pacman are supported. Windows doesn't need an
+administrator. Each download is checked against its release's checksum. The first run downloads over 1 GB.</p>
+<p>If rscode is open, quit it before applying: it would undo part of the changes.</p>
 <h2 id="what-it-changes">What it changes</h2>
 <table>
 <thead>
@@ -903,7 +910,7 @@ before in <code>settings.json.bak</code>.</p>
 <tr>
 <td>"Fix with Local Model" on a failing test, which runs an agent in a sandbox</td>
 <td>yes</td>
-<td>with the packages <code>bubblewrap</code>, <code>socat</code> and <code>ripgrep</code></td>
+<td>yes: <code>bubblewrap</code>, <code>socat</code> and <code>ripgrep</code> are installed for it</td>
 <td>no: use Claude</td>
 </tr>
 </tbody>
