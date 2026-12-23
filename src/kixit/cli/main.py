@@ -1,7 +1,9 @@
 """Commands. Wires the real adapters into the use cases and shows each step."""
 
+import io
 import os
 import sys
+import tempfile
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as dist_version
 from pathlib import Path
@@ -13,8 +15,12 @@ from rich.console import Console
 from kixit.adapters.files import LocalFiles
 from kixit.adapters.git import LocalGit
 from kixit.adapters.github import GitHubApi, RepositorySettings
+from kixit.adapters.github import token as github_token
+from kixit.adapters.machine import MachineFiles
+from kixit.adapters.machine import find as find_machine
 from kixit.adapters.pins import GitHubTags, PinError
 from kixit.adapters.pypi import PyPI
+from kixit.adapters.rscode import MachineSettings, latest_setup
 from kixit.app import setup
 from kixit.cli import screens
 from kixit.cli.prompts import Cancelled, Defaults, Interactive
@@ -22,6 +28,8 @@ from kixit.core.plan import Kind, Plan
 from kixit.core.ports import Choice, Pins, Prompter, Settings, SettingsError
 from kixit.core.recipe import Recipe, RecipeError, Scope
 from kixit.recipes import RECIPES
+from kixit.recipes.rscode import bundle as rscode_bundle
+from kixit.recipes.rscode.recipe import RSCode
 
 console = Console(highlight=False)
 app = App(
@@ -60,7 +68,7 @@ def recipes(*, path: PathOpt = Path()) -> int:
     repo = LocalGit(path).repository()
     console.print(screens.header(_version(), None, repo.slug if repo else None, None))
     console.print("\n Set up a recipe, or run it again to update it:\n")
-    for name in RECIPES:
+    for name in (*RECIPES, RSCode.name):
         console.print(f"   uvx kixit {name}")
     console.print()
     return 0
@@ -83,6 +91,39 @@ def _register(recipe: Recipe) -> None:
 
 for _recipe in RECIPES.values():
     _register(_recipe)
+
+
+@app.command(name=RSCode.name)
+def rscode(
+    *,
+    dry_run: DryRun = False,
+    yes: Yes = False,
+    no_github: Annotated[bool, Parameter(help="Leave the GitHub CLI's sign-in as it is.")] = False,
+    setup_from: Annotated[
+        Path | None, Parameter(name="--from", help="A setup built from a checkout, not the latest release.")
+    ] = None,
+) -> int:
+    """Set up the rscode editor on this machine: settings, tools and extensions. Again: update them."""
+    interactive = _interactive(dry_run=dry_run, yes=yes)
+    machine = find_machine()
+    with tempfile.TemporaryDirectory(prefix="kixit-") as unpacked:
+        try:
+            if setup_from is None:
+                latest_setup(Path(unpacked), github_token())
+            bundle = rscode_bundle.load(setup_from.resolve() if setup_from else Path(unpacked))
+        except RecipeError as error:
+            console.print(screens.problem(str(error)))
+            return 2
+        ctx = setup.Context(
+            MachineFiles(),
+            None,
+            MachineSettings(machine, bundle, interactive=interactive),
+            None,
+            Interactive() if interactive else Defaults(),
+            _version(),
+        )
+        recipe = RSCode(bundle, machine, github=not no_github)
+        return execute(recipe, ctx, interactive=interactive, dry_run=dry_run, yes=yes, customise=False)
 
 
 def _run(recipe: Recipe, path: Path, *, dry_run: bool, yes: bool, no_github: bool, customise: bool) -> int:
@@ -162,6 +203,7 @@ def execute(
         )
         return 2
 
+    applied = True
     try:
         if plan.file_changes and interactive and not _review(plan, ctx.prompter):
             console.print(screens.problem("Cancelled. Nothing was changed."))
@@ -170,7 +212,7 @@ def execute(
         if plan.file_changes:
             console.print(screens.done(_files_summary(plan)))
         if plan.setting_changes and ctx.settings is not None:
-            _apply_settings(plan, ctx.settings, ctx.prompter)
+            applied = _apply_settings(plan, ctx.settings, ctx.prompter)
     except Cancelled:
         console.print(screens.problem("Cancelled."))
         return 2
@@ -186,21 +228,25 @@ def execute(
             '   git switch -c ci && git add -A && git commit -m "ci: kixit" && git push -u origin ci\n',
             style="dim",
         )
-    return 0
+    return 0 if applied else 2
 
 
-def _apply_settings(plan: Plan, settings: Settings, prompter: Prompter) -> None:
+def _apply_settings(plan: Plan, settings: Settings, prompter: Prompter) -> bool:
+    """Whether nothing failed."""
     try:
         question = settings.question(len(plan.setting_changes))
     except SettingsError as error:
         console.print(screens.problem(str(error)))
-        return
+        return False
+    failed = False
     if prompter.confirm(question, True):
         for setting, failure in setup.apply_settings(plan, settings):
             if failure:
+                failed = True
                 console.print(screens.problem(f"{setting.label}: {failure}"))
             else:
                 console.print(screens.done(f"{setting.label}: {setting.wanted}"))
+    return not failed
 
 
 def _review(plan: Plan, prompter: Prompter) -> bool:
@@ -229,6 +275,9 @@ def _files_summary(plan: Plan) -> str:
 
 
 def run() -> None:
+    for stream in (sys.stdout, sys.stderr):  # Windows gives a pipe or a file an encoding without our marks
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
     try:
         result = app()
     except KeyboardInterrupt:

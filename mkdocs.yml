@@ -1,5 +1,5 @@
 site_name: kixit
-site_description: Set up a project once, then keep it set up.
+site_description: Set up a project or a machine once, then keep it set up.
 site_url: https://mde-pach.github.io/kixit/
 repo_url: https://github.com/mde-pach/kixit
 theme:
@@ -28,3 +28,4 @@ nav:
           - Publish the first release: recipes/python-lib/first-release.md
           - Tests that need services: recipes/python-lib/test-services.md
           - Add a section to the report: recipes/python-lib/report-section.md
+      - rscode: recipes/rscode/index.md

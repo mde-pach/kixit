@@ -96,6 +96,6 @@ def test_a_blocked_machine_is_left_alone(tmp_path: Path, capsys: pytest.CaptureF
 
 def test_settings_that_cant_be_applied_say_why(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     tools = FakeSettings({}, refused="Quit the editor first.")
-    assert run(tmp_path, tools) == 0
+    assert run(tmp_path, tools) == 2
     assert tools.applied == []
     assert "Quit the editor first." in capsys.readouterr().out

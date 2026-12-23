@@ -262,7 +262,7 @@ def test_pages_setting_only_with_docs() -> None:
 def test_one_failing_setting_does_not_stop_the_others() -> None:
     github = FakeSettings({}, failing=frozenset({"ruleset-required"}))
     planned = run(MemoryFiles({"pyproject.toml": INDEPENDENT}), *DEFAULTS, github=github)
-    results = setup.apply_settings(planned.plan, github)
+    results = list(setup.apply_settings(planned.plan, github))
     assert [(s.key, e is not None) for s, e in results] == [
         ("environment-pypi", False),
         ("ruleset-required", True),
