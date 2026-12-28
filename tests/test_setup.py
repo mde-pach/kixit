@@ -72,7 +72,7 @@ def test_first_run_creates_the_workflows() -> None:
 
 
 def test_kixit_leaves_no_trace_but_the_calls_to_its_workflows() -> None:
-    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "mkdocs.yml": "site_name: demo\n"})
+    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "zensical.toml": '[project]\nsite_name = "demo"\n'})
     run(files, ["linux", "windows", "macos"], ["compose", "testcontainers"], "compose.yaml", "make db")
     for path, text in files.files.items():
         if path.startswith(".github/"):
@@ -90,12 +90,12 @@ def test_second_run_changes_nothing_and_asks_nothing() -> None:
     assert prompter.asked == []
 
 
-@pytest.mark.parametrize("added", ["mkdocs.yml", "CHANGELOG.md"])
+@pytest.mark.parametrize("added", ["zensical.toml", "CHANGELOG.md"])
 def test_adding_docs_or_a_changelog_changes_no_workflow(added: str) -> None:
     # the central parts find them on each run: the library's workflow files stay as they are
     files = MemoryFiles({"pyproject.toml": INDEPENDENT})
     run(files, *DEFAULTS)
-    files.write(added, "site_name: demo\n" if added == "mkdocs.yml" else "# Changelog\n")
+    files.write(added, '[project]\nsite_name = "demo"\n' if added == "zensical.toml" else "# Changelog\n")
     assert not [p for p in kinds(run(files)) if p.startswith(".github/")]
 
 
@@ -254,7 +254,7 @@ def test_settings_only_lists_what_differs() -> None:
 
 
 def test_pages_setting_only_with_docs() -> None:
-    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "mkdocs.yml": "site_name: demo\n"})
+    files = MemoryFiles({"pyproject.toml": INDEPENDENT, "zensical.toml": '[project]\nsite_name = "demo"\n'})
     planned = run(files, *DEFAULTS, github=FakeGitHub({}))
     assert "pages-gh-pages" in [s.key for s in planned.plan.setting_changes]
 

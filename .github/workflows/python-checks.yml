@@ -242,9 +242,8 @@ jobs:
           examples=()
           if [ -f README.md ]; then examples+=(README.md); fi
           folder=docs
-          if [ -f mkdocs.yml ]; then
-            folder=$(sed -n 's/^docs_dir:[[:space:]]*//p' mkdocs.yml | tr -d "\"'" | tr -d '[:space:]')
-            folder=${folder:-docs}
+          if [ -f zensical.toml ]; then
+            folder=$(uv run --no-project python -c 'import tomllib; print(tomllib.load(open("zensical.toml", "rb")).get("project", {}).get("docs_dir", "docs"), end="")')
           fi
           if [ -d "$folder" ]; then examples+=("$folder"); fi
           if [ "${#examples[@]}" -gt 0 ]; then

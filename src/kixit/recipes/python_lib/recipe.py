@@ -151,11 +151,11 @@ class PythonLib:
         found.append(
             Finding("Lock file", "uv.lock" if lock else "none", "" if lock else "CI resolves fresh each run")
         )
-        docs = files.read("mkdocs.yml") is not None
+        docs = files.read("zensical.toml") is not None
         found.append(
             Finding(
                 "Docs",
-                "mkdocs.yml" if docs else "none",
+                "zensical.toml" if docs else "none",
                 "previews on PRs, / and /main/ on gh-pages" if docs else "",
             )
         )

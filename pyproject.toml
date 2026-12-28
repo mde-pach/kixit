@@ -38,11 +38,11 @@ dev = [
     "actionlint-py>=1.7.12",
     "griffe>=2.5",
     "import-linter>=2.18",
-    "mkdocs-material>=9.6",
     "mypy>=2.5",
     "pytest>=9.2",
     "ruff>=0.17",
     "types-pyyaml>=6.0.12.20261217",
+    "zensical>=0.1.8",
 ]
 
 [project.urls]

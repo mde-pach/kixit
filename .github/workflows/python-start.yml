@@ -6,7 +6,7 @@ on:
   workflow_call:
     outputs:
       docs:
-        description: build, unchanged (a pull request that changes no docs), or empty without mkdocs.yml
+        description: build, unchanged (a pull request that changes no docs), or empty without zensical.toml
         value: ${{ jobs.start.outputs.docs }}
 
 permissions: {}
@@ -21,7 +21,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, sparse-checkout: mkdocs.yml, sparse-checkout-cone-mode: false}
+        with: {persist-credentials: false, sparse-checkout: zensical.toml, sparse-checkout-cone-mode: false}
       # kixit's own actions, at the commit this workflow was called at
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

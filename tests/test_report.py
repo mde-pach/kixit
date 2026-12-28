@@ -775,19 +775,22 @@ def test_no_docs_section_without_docs(monkeypatch: MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("changed", "mkdocs", "built"),
+    ("changed", "config", "built"),
     [
-        (["docs/index.md"], "site_name: x\n", True),
-        (["mkdocs.yml"], "site_name: x\n", True),
-        (["src/x/core.py"], "site_name: x\n", False),
-        (["src/x/core.py"], "site_name: x\nplugins:\n  - mkdocstrings\n", True),
-        (["site/index.md", "docs/index.md"], "site_name: x\ndocs_dir: site\n", True),
-        (["docs/index.md"], "site_name: x\ndocs_dir: 'site/'  # ours\n", False),
-        (["README.md", "tests/test_x.py"], "site_name: x\n", False),
+        (["docs/index.md"], "", True),
+        (["zensical.toml"], "", True),
+        (["src/x/core.py"], "", False),
+        (["src/x/core.py"], "[project.plugins.mkdocstrings]\n", True),
+        (["src/x/core.py"], "[project.plugins.api-autonav]\n", True),
+        (["src/x/core.py"], "[[project.plugins]]\nmkdocstrings = {}\n", True),
+        (["src/x/core.py"], "[project.plugins.search]\n", False),
+        (["pages/index.md", "docs/index.md"], 'docs_dir = "pages"\n', True),
+        (["docs/index.md"], "docs_dir = './pages/'  # ours\n", False),
+        (["README.md", "tests/test_x.py"], "", False),
     ],
 )
-def test_which_changes_build_the_docs(changed: list[str], mkdocs: str, built: bool) -> None:
-    assert report.docs_changed(changed, mkdocs) is built
+def test_which_changes_build_the_docs(changed: list[str], config: str, built: bool) -> None:
+    assert report.docs_changed(changed, '[project]\nsite_name = "x"\n' + config) is built
 
 
 def test_a_push_has_nothing_to_try(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:

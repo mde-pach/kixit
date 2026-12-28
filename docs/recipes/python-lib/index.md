@@ -35,7 +35,7 @@ uvx kixit python-lib [--dry-run] [--yes] [--no-github] [--customise] [--path PAT
 | `Operating System` classifiers | the systems tested (`OS Independent`: Linux, macOS, Windows) |
 | `uv.lock` | installs use the lock file when there is one |
 | Tool configuration (`[tool.X]` in `pyproject.toml`, or the tool's own file) | the formatter and type checker the lint job runs, read again on every CI run |
-| `mkdocs.yml` | docs are built and published when it exists |
+| `zensical.toml` | docs are built with [Zensical](https://zensical.org) and published when it exists |
 | `CHANGELOG.md` | release notes, when it exists |
 | PyPI | whether the name is already published |
 
@@ -57,8 +57,8 @@ Services start on Linux runners only: see [tests that need services](test-servic
 
 | File | What it does |
 |---|---|
-| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch, four parts: `checks` (lint, types, tests), `build`, `docs`, and `report`. With `mkdocs.yml`, the docs part builds the site, previews each pull request's docs at `/pr-preview/pr-N/` (removed when it closes) and publishes the default branch's at `/main/`; without it, it does nothing. |
-| `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release, and with `mkdocs.yml` puts the site at `/`. |
+| `.github/workflows/ci.yml` | On pull requests and pushes to the default branch, four parts: `checks` (lint, types, tests), `build`, `docs`, and `report`. With `zensical.toml`, the docs part builds the site, previews each pull request's docs at `/pr-preview/pr-N/` (removed when it closes) and publishes the default branch's at `/main/`; without it, it does nothing. |
+| `.github/workflows/release.yml` | On a `v*` tag: builds, publishes to PyPI, creates the GitHub release, and with `zensical.toml` puts the site at `/`. |
 | `.github/workflows/upkeep.yml` | Weekly, one pull request for what Dependabot doesn't cover (see [the weekly upkeep](#the-weekly-upkeep)). |
 | `.github/dependabot.yml` | Weekly: updates every pinned action, kixit's shared workflows included. An existing file keeps its other entries (pip, docker, other folders) and settings, after kixit's; their comments are not kept. |
 | `pyproject.toml` | `[tool.ruff]` when no ruff configuration exists, `[tool.ty]` when no type checker is configured: empty tables at the end, so the project says what its CI enforces. The name, Python and OS classifiers you answered. With uv_build or hatchling, the version from git tags (see [the version](#the-version)). Nothing else changes. Without a `[project]` table, `uv init --lib` writes it, around your package and tool configuration if there are any. |
@@ -83,7 +83,7 @@ Running kixit again rewrites its own lines and keeps these:
 
 ## Examples run as tests
 
-Each ```` ```python ```` block of `README.md` and of the docs folder (`docs/`, or mkdocs' `docs_dir`)
+Each ```` ```python ```` block of `README.md` and of the docs folder (`docs/`, or `docs_dir` in `zensical.toml`)
 runs as a test on every cell, on the installed wheel, with
 [pytest-markdown-docs](https://github.com/modal-labs/pytest-markdown-docs): an example that no longer
 works fails CI like a test, and shows in the report. They run apart from your tests, without your
@@ -132,7 +132,7 @@ The pull request's own CI tests the dependency changes.
 | Environment `pypi` | deployments from `v*` tags only |
 | Ruleset `kixit` | the default branch requires the `report / report` check |
 | Actions may open pull requests | on (for `upkeep.yml`) |
-| Pages | the `gh-pages` branch, with `mkdocs.yml` only |
+| Pages | the `gh-pages` branch, with `zensical.toml` only |
 
 ## CI jobs
 
@@ -142,7 +142,7 @@ The pull request's own CI tests the dependency changes.
 | `checks / plan` | reads the classifiers into the test matrix: every Python on Linux, the newest on the other systems (without Linux, every Python on the first system) |
 | `checks / lint` | `ruff check`; `black --check` when `[tool.black]` is configured, `ruff format --check` otherwise; the first configured of mypy, pyright, basedpyright and ty (`ty` when none is). On the newest Python, with the project's own configuration. |
 | `checks / tests (<python>, <os>)` | `pytest` on each cell of the matrix, then the examples of `README.md` and the docs (see [examples run as tests](#examples-run-as-tests)), with the project installed from its wheel as users get it (`uv run --no-editable`), so a file the wheel leaves out fails here rather than after a release. With a flat layout the tests may import the folder instead: the `src` layout avoids that. Coverage on the newest Python on Linux, shown against the repository's files. |
-| `docs / decide`, `docs / site` | with `mkdocs.yml`: `mkdocs build --strict`. Skipped on a pull request that changes neither `mkdocs.yml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings). |
+| `docs / decide`, `docs / site` | with `zensical.toml`: `zensical build --clean --strict`. Skipped on a pull request that changes neither `zensical.toml` nor its `docs_dir` (nor Python files, when the site uses mkdocstrings, api-autonav or mkdocs-autoapi). |
 | `docs / preview`, `docs / deploy`, `docs / remove` | the pull request's preview (same repository only), the default branch's site at `/main/`, the preview removed when the pull request closes |
 | `build / build` | sdist and wheel, `twine check`, `check-wheel-contents`, an import smoke test |
 | `report / report` | the report; fails when any other job failed |
