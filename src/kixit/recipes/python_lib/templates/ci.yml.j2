@@ -41,7 +41,7 @@ jobs:
     uses: [[ central ]]/.github/workflows/python-build.yml@[[ pin ]] # v[[ version ]]
     permissions: {contents: read}
 
-  # with mkdocs.yml: built on pull requests that change the docs and previewed, removed when they
+  # with zensical.toml: built on pull requests that change the docs and previewed, removed when they
   # close; the default branch's at /main/ on gh-pages. Without it, nothing runs.
   docs:
     uses: [[ central ]]/.github/workflows/python-docs.yml@[[ pin ]] # v[[ version ]]

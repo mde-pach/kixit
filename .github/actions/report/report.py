@@ -32,6 +32,8 @@ SYSTEMS = {"linux": "Linux", "macos": "macOS", "windows": "Windows"}
 ROWS = 20
 CELL_JOB = re.compile(r"tests \((3\.\d+t?), (linux|macos|windows)\)$")
 CELL_DIR = re.compile(r"report-tests-(3\.\d+t?)-(linux|macos|windows)$")
+# the Zensical plugins that write pages from the code
+CODE_PLUGINS = {"mkdocstrings", "api-autonav", "mkdocs-autoapi"}
 OPS = ("==", "!=", "<=", ">=", "<", ">", "not in", "in", "is not", "is")
 WHERE = re.compile(r"^(.+?\.py):(\d+): ")
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
@@ -954,13 +956,19 @@ def docs_card(state: str, *, preview: str = "", failed: str = "", loader: str = 
     return "#### 📖 Docs\nBuilt; no preview for this pull request."
 
 
-def docs_changed(changed: list[str], mkdocs: str) -> bool:
-    """Whether the changed files reach the docs: mkdocs.yml, its docs_dir, and Python files when the
-    site documents the code with mkdocstrings."""
-    match = re.search(r"^docs_dir:\s*['\"]?([^'\"\s#]+)", mkdocs, re.MULTILINE)
-    folder = (match[1] if match else "docs").strip("/") + "/"
-    code = "mkdocstrings" in mkdocs
-    return any(p == "mkdocs.yml" or p.startswith(folder) or (code and p.endswith(".py")) for p in changed)
+def docs_changed(changed: list[str], config: str) -> bool:
+    """Whether the changed files reach the docs: zensical.toml, its docs_dir, and Python files when the
+    site documents the code with a plugin that reads it."""
+    project = tomllib.loads(config).get("project", {})
+    folder = str(project.get("docs_dir", "docs")).removeprefix("./").strip("/") + "/"
+    plugins = project.get("plugins", {})  # a table, or a list of names and tables
+    names = (
+        plugins
+        if isinstance(plugins, dict)
+        else [n for p in plugins for n in ([p] if isinstance(p, str) else p)]
+    )
+    code = not CODE_PLUGINS.isdisjoint(names)
+    return any(p == "zensical.toml" or p.startswith(folder) or (code and p.endswith(".py")) for p in changed)
 
 
 def other_card(r: Report) -> str:
@@ -1013,12 +1021,14 @@ def render_start() -> str:
 def docs_state() -> str:
     """For GITHUB_OUTPUT: build, unchanged (a pull request that changes no docs), or empty without docs."""
     env = os.environ
-    if not Path("mkdocs.yml").is_file():
+    if not Path("zensical.toml").is_file():
         return ""
     if env.get("GITHUB_EVENT_NAME") != "pull_request":
         return "build"
     changed = [line for line in env.get("CHANGED", "").splitlines() if line]
-    return "build" if docs_changed(changed, Path("mkdocs.yml").read_text(encoding="utf-8")) else "unchanged"
+    return (
+        "build" if docs_changed(changed, Path("zensical.toml").read_text(encoding="utf-8")) else "unchanged"
+    )
 
 
 def main() -> None:

@@ -32,7 +32,7 @@ def _actionlint(*paths: Path) -> subprocess.CompletedProcess[str]:
 def test_written_workflows_pass(tmp_path: Path, docs: bool, changelog: bool, services: bool) -> None:
     files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
     if docs:
-        files.write("mkdocs.yml", "site_name: demo\n")
+        files.write("zensical.toml", '[project]\nsite_name = "demo"\n')
     if changelog:
         files.write("CHANGELOG.md", "# Changelog\n")
     if services:
@@ -94,7 +94,7 @@ def _called(uses: str, written: dict[str, str]) -> dict[str, object] | None:
 def test_callers_grant_what_the_called_workflows_ask() -> None:
     # GitHub refuses to start a run whose called workflow asks for more than the caller grants
     files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
-    files.write("mkdocs.yml", "site_name: demo\n")
+    files.write("zensical.toml", '[project]\nsite_name = "demo"\n')
     run(files, *DEFAULTS)
     written = {p: t for p, t in files.files.items() if p.startswith(".github/workflows/")}
     short = []
@@ -159,7 +159,7 @@ def test_the_tests_job_keeps_uv_settings_to_its_own_uv() -> None:
 def _workflows(docs: bool) -> dict[str, Any]:
     files = MemoryFiles({"pyproject.toml": pyproject(cls.OS_INDEPENDENT)})
     if docs:
-        files.write("mkdocs.yml", "site_name: demo\n")
+        files.write("zensical.toml", '[project]\nsite_name = "demo"\n')
     run(files, *DEFAULTS)
     return {p: yaml.safe_load(t) for p, t in files.files.items() if p.startswith(".github/workflows/")}
 

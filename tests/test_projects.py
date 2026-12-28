@@ -85,7 +85,7 @@ updates:
 UNTOUCHED = {
     "LICENSE": "MIT License\n",
     "CHANGELOG.md": "# Changelog\n\n## 1.0.0\n\n- First.\n",
-    "mkdocs.yml": "site_name: demo\n",
+    "zensical.toml": '[project]\nsite_name = "demo"\n',
     "src/demo/__init__.py": '"""demo."""\n',
     "README.rst": "demo\n====\n",
     ".github/workflows/lint-docs.yml": "name: lint docs\non: push\njobs: {}\n",

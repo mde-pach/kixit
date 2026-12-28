@@ -128,7 +128,7 @@ def test_the_workflows_dont_depend_on_what_the_library_has() -> None:
     rich = MemoryFiles(
         {
             "pyproject.toml": INDEPENDENT,
-            "mkdocs.yml": "site_name: demo\n",
+            "zensical.toml": '[project]\nsite_name = "demo"\n',
             "CHANGELOG.md": "# Changelog\n",
             "uv.lock": "version = 1\n",
         }
